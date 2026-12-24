@@ -6,35 +6,6 @@ export const isUuid = (value: unknown): value is string => typeof value === "str
 
 export const isUsername = (value: string) => /^[A-Za-z0-9_-]{2,30}$/.test(value);
 
-/** KnightPath account usernames: 3–20 letters, numbers or underscores, no spaces. */
-export const isAccountUsername = (value: string) => /^[A-Za-z0-9_]{3,20}$/.test(value);
-
-export const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-
-/**
- * KnightPath password policy, shared by the signup form and the server.
- * Returns a human-readable problem, or null when the password is acceptable.
- */
-export function passwordProblem(password: string): string | null {
-  if (password.length < 8) return "Use at least 8 characters.";
-  if (password.length > 200) return "That password is too long.";
-  if (!/[A-Za-z]/.test(password)) return "Add at least one letter.";
-  if (!/\d/.test(password)) return "Add at least one number.";
-  return null;
-}
-
-/** Coarse strength hint for the signup form: 0 weak … 3 strong. */
-export function passwordStrength(password: string): 0 | 1 | 2 | 3 {
-  if (!password) return 0;
-  let score = 0;
-  if (password.length >= 8) score++;
-  if (password.length >= 12) score++;
-  if (/[A-Za-z]/.test(password) && /\d/.test(password)) score++;
-  if (/[^A-Za-z0-9]/.test(password)) score++;
-  if (passwordProblem(password)) return (Math.min(1, score) as 0 | 1);
-  return Math.min(3, Math.max(1, score)) as 1 | 2 | 3;
-}
-
 export function isHttpsUrl(value: string): boolean {
   try {
     return new URL(value).protocol === "https:";

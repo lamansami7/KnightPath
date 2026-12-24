@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useAccount } from "../account";
 import { Chips, Progress } from "../ui";
 import { useToast } from "../Toast";
@@ -15,19 +14,8 @@ interface Result { found: number; imported: number; duplicates: number }
 const CLASSES = ["rapid", "blitz", "bullet", "daily"] as const;
 
 export default function ChessComImport({ username, onUsername }: { username: string; onUsername: (v: string) => void }) {
-  const { bump, refresh, sync, user } = useAccount();
-  const router = useRouter();
+  const { bump, refresh, sync } = useAccount();
   const toast = useToast();
-  const signedIn = !!user && !user.isAnonymous;
-
-  /** Importing saves games, so it needs an account; previewing never does. */
-  const requireAccount = () => {
-    const who = player?.username ?? username.trim();
-    const next = who ? `/connect?username=${who}` : "/connect";
-    toast("Create a free account to save these games under your name.");
-    router.push(`/auth/signup?next=${encodeURIComponent(next)}`);
-    return false;
-  };
   const [player, setPlayer] = useState<Player | null>(null);
   const [months, setMonths] = useState<Set<string>>(new Set());
   const [classes, setClasses] = useState<Set<string>>(new Set(CLASSES));
@@ -78,7 +66,6 @@ export default function ChessComImport({ username, onUsername }: { username: str
   };
 
   const importMonths = async (list: string[], ids?: string[]) => {
-    if (!signedIn) return requireAccount();
     setError("");
     setBusy("import");
     let imported = 0;
@@ -115,11 +102,6 @@ export default function ChessComImport({ username, onUsername }: { username: str
         <input id="cc-user" className="input !text-lg" value={username} onChange={(e) => onUsername(e.target.value)} placeholder="Chess.com username" autoComplete="off" />
         <button className="btn btn-gold whitespace-nowrap" disabled={!username.trim() || !!busy}>{busy === "lookup" ? "Checking…" : "Find player"}</button>
       </form>
-      {!signedIn && (
-        <p className="text-xs text-muted" role="status">
-          Previewing is free and needs no account. To <b className="text-ink">save</b> imported games (and analyse them later), you&apos;ll create a free KnightPath account when you import — your Chess.com username above is just the public profile to read.
-        </p>
-      )}
       {error && (
         <p className="text-sm text-danger" role="alert">
           {error}
@@ -138,7 +120,7 @@ export default function ChessComImport({ username, onUsername }: { username: str
               <p className="font-extrabold text-lg">{player.username}</p>
               <p className="text-sm text-muted">{player.name ? `${player.name} · ` : ""}{player.months.length} month{player.months.length === 1 ? "" : "s"} of games</p>
             </div>
-            <button className="btn btn-gray" disabled={!!busy} onClick={async () => { if (!signedIn) return requireAccount(); if (await sync(player.username, 0)) toast("All games imported."); }}>{signedIn ? "Import everything" : "Import everything — free account needed"}</button>
+            <button className="btn btn-gray" disabled={!!busy} onClick={async () => { if (await sync(player.username, 0)) toast("All games imported."); }}>Import everything</button>
           </div>
 
           <div>

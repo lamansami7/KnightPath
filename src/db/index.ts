@@ -4,11 +4,7 @@ import { Pool } from "pg";
 const databaseUrl = process.env.DATABASE_URL;
 
 if (!databaseUrl) {
-  // Do not throw here: route modules are imported during `next build`, and a
-  // missing database must not make the build (or the public pages) fail.
-  // Queries will fail at runtime instead, /api/health reports unhealthy, and
-  // the warning below says exactly what to set.
-  console.warn("DATABASE_URL is not set — database-backed routes will fail until it is configured (see .env.example).");
+  throw new Error("DATABASE_URL is required");
 }
 
 const globalForDb = globalThis as typeof globalThis & {
@@ -18,10 +14,7 @@ const globalForDb = globalThis as typeof globalThis & {
 export const pool =
   globalForDb.__arenaNextJsPostgresqlPool ??
   new Pool({
-    connectionString: databaseUrl ?? "postgresql://postgres:postgres@127.0.0.1:5432/knightpath_missing_database_url",
-    connectionTimeoutMillis: 8000,
-    idleTimeoutMillis: 30000,
-    max: 10,
+    connectionString: databaseUrl,
   });
 
 if (process.env.NODE_ENV !== "production") {

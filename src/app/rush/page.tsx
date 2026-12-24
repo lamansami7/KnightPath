@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import Board from "@/components/Board";
 import { BoardLayout } from "@/components/ui";
 import GameOver from "@/components/GameOver";
-import { saveProgress } from "@/lib/api-client";
-import { useAccount } from "@/components/account";
+import { postJson } from "@/lib/api-client";
 import { PUZZLES, type Puzzle } from "@/lib/chess/puzzles";
 import { play } from "@/lib/sound";
 
@@ -27,9 +26,6 @@ function makeRun(): Puzzle[] {
 }
 
 export default function RushPage() {
-  const { user } = useAccount();
-  // Personal bests are per-account on shared machines.
-  const bestKey = useCallback((m: Mode) => (user && !user.isAnonymous ? `kp-rush-${m[0]}:${user.id}` : `kp-rush-${m[0]}:guest`), [user]);
   const [mode, setMode] = useState<Mode>(MODES[0]);
   const [state, setState] = useState<"idle" | "running" | "over">("idle");
   const [queue, setQueue] = useState<Puzzle[]>([]);
@@ -48,9 +44,9 @@ export default function RushPage() {
   const userColor = puzzle ? (puzzle.fen.split(" ")[1] === "w" ? "b" : "w") : "w";
 
   useEffect(() => {
-    const t = setTimeout(() => setBest(Number(localStorage.getItem(bestKey(mode))) || 0), 0);
+    const t = setTimeout(() => setBest(Number(localStorage.getItem(`kp-rush-${mode[0]}`)) || 0), 0);
     return () => clearTimeout(t);
-  }, [mode, state, bestKey]);
+  }, [mode, state]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const load = (list: Puzzle[], i: number) => {
@@ -70,7 +66,7 @@ export default function RushPage() {
     setState("over");
     setReady(false);
     play("win");
-    if (final > (Number(localStorage.getItem(bestKey(mode))) || 0)) localStorage.setItem(bestKey(mode), String(final));
+    if (final > (Number(localStorage.getItem(`kp-rush-${mode[0]}`)) || 0)) localStorage.setItem(`kp-rush-${mode[0]}`, String(final));
   };
 
   const start = () => {
@@ -98,7 +94,7 @@ export default function RushPage() {
     const next = [...results, solved];
     setResults(next);
     setReady(false);
-    saveProgress({ kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved });
+    postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch(() => {});
     const total = next.filter(Boolean).length;
     if (next.length - total >= 3 || n + 1 >= queue.length) return end(total);
     timer.current = setTimeout(() => load(queue, n + 1), 450);

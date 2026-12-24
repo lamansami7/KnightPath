@@ -14,8 +14,6 @@ import {
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
   email: text("email").unique(),
-  // Chosen at signup; null only for legacy/guest rows created before usernames existed.
-  username: text("username").unique(),
   passwordHash: text("password_hash"),
   name: text("name").notNull().default("Guest Player"),
   chesscomUsername: text("chesscom_username"),
@@ -30,21 +28,13 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const sessions = pgTable(
-  "sessions",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-    tokenHash: text("token_hash").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (t) => [
-    // tokenHash is looked up on every authenticated request.
-    index("sessions_token_hash_idx").on(t.tokenHash),
-    index("sessions_user_idx").on(t.userId),
-  ],
-);
+export const sessions = pgTable("sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 export const gameSourceEnum = pgEnum("game_source", [
   "chesscom",
@@ -92,21 +82,17 @@ export const games = pgTable(
   ],
 );
 
-export const puzzleAttempts = pgTable(
-  "puzzle_attempts",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-    puzzleId: text("puzzle_id").notNull(),
-    theme: text("theme"),
-    rating: integer("rating"),
-    solved: boolean("solved").notNull(),
-    attempts: integer("attempts").default(1),
-    timeMs: integer("time_ms"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (t) => [index("puzzle_attempts_user_created_idx").on(t.userId, t.createdAt)],
-);
+export const puzzleAttempts = pgTable("puzzle_attempts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  puzzleId: text("puzzle_id").notNull(),
+  theme: text("theme"),
+  rating: integer("rating"),
+  solved: boolean("solved").notNull(),
+  attempts: integer("attempts").default(1),
+  timeMs: integer("time_ms"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 export const exerciseProgress = pgTable("exercise_progress", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -120,31 +106,23 @@ export const exerciseProgress = pgTable("exercise_progress", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [uniqueIndex("exercise_progress_unique").on(t.userId, t.kind, t.itemId)]);
 
-export const trainingLogs = pgTable(
-  "training_logs",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-    activity: text("activity").notNull(), // tactics | review | endgames | openings | lessons | play
-    minutes: integer("minutes").default(0),
-    details: jsonb("details"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (t) => [index("training_logs_user_created_idx").on(t.userId, t.createdAt)],
-);
+export const trainingLogs = pgTable("training_logs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  activity: text("activity").notNull(), // tactics | review | endgames | openings | lessons | play
+  minutes: integer("minutes").default(0),
+  details: jsonb("details"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
-export const savedPositions = pgTable(
-  "saved_positions",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-    name: text("name").notNull().default("Saved position"),
-    fen: text("fen").notNull(),
-    note: text("note"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (t) => [index("saved_positions_user_idx").on(t.userId)],
-);
+export const savedPositions = pgTable("saved_positions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  name: text("name").notNull().default("Saved position"),
+  fen: text("fen").notNull(),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 export const onlineGameStatusEnum = pgEnum("online_game_status", [
   "waiting",

@@ -7,7 +7,7 @@ import Board from "@/components/Board";
 import { BoardLayout, Chips, Progress } from "@/components/ui";
 import { useProgress } from "@/components/useProgress";
 import { OPENINGS } from "@/lib/chess/openings";
-import { saveProgress } from "@/lib/api-client";
+import { postJson } from "@/lib/api-client";
 import { play } from "@/lib/sound";
 
 const OPENINGS_DONE = (learned: Set<string>, o: (typeof OPENINGS)[number]) => o.lines.every((_, i) => learned.has(`${o.id}:${i}`));
@@ -52,7 +52,7 @@ function Openings() {
   useEffect(() => {
     if (mode === "train" && done) {
       play("win");
-      saveProgress({ kind: "opening", itemId: `${id}:${lineIdx}`, completed: true, score: Math.max(0, 100 - mistakes * 10), logTraining: true }).then(() => reload());
+      postJson("/api/progress", { kind: "opening", itemId: `${id}:${lineIdx}`, completed: true, score: Math.max(0, 100 - mistakes * 10), logTraining: true }).then(reload).catch(() => {});
     }
   }, [done, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 

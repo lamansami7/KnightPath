@@ -34,14 +34,8 @@ export default function OtherImports() {
       return `Imported ${r.imported} game(s). ${r.duplicates} already saved, ${r.invalid} unreadable.`;
     });
 
-  const signedIn = !!user && !user.isAnonymous;
   return (
     <>
-      {!signedIn && (
-        <p className="panel p-4 text-sm text-muted" role="status">
-          Saving imported games needs your own account. <a className="text-gold font-bold" href="/auth/signup?next=%2Fconnect">Create a free account</a> or <a className="text-gold font-bold" href="/auth/login?next=%2Fconnect">log in</a> — then imported games are stored under your name only.
-        </p>
-      )}
       <section className="panel p-5 space-y-3">
         <h2 className="font-extrabold">Import from Lichess</h2>
         <form

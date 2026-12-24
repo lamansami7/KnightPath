@@ -28,14 +28,6 @@ export function formatPasswordHash(password: string): string {
   return `${salt}:${hash}`;
 }
 
-/** Verified against when a login names no account (or one without a
- *  password), so response timing does not reveal which usernames exist. */
-const DUMMY_HASH = "00000000000000000000000000000000:1af52f203b85d3b37e089b69d6c8e28c7885a6a0e51f657dca67c42981bf7b5e7f9f45eff865eb37f0ae7dde210d2c008e5885b042b558c8749e10b68b08bd14";
-export function dummyVerify(password: string): boolean {
-  verifyPassword(password, DUMMY_HASH);
-  return false;
-}
-
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -50,13 +42,7 @@ export async function createSession(userId: string): Promise<string> {
   const store = await cookies();
   // Over HTTPS the app may be shown inside an embedded preview frame, which
   // requires a partitioned SameSite=None cookie for the session to persist.
-  // Detect HTTPS from the proxy header, and also in production deploys
-  // (except explicit localhost development) so the session cookie is Secure
-  // even when a platform terminates TLS without forwarding the proto.
-  const h = await headers();
-  const host = h.get("host") ?? "";
-  const localHost = /(^|\.)localhost(:\d+)?$|^127\.0\.0\.1(:\d+)?$/.test(host);
-  const https = (h.get("x-forwarded-proto")?.startsWith("https") ?? false) || (process.env.NODE_ENV === "production" && !localHost);
+  const https = (await headers()).get("x-forwarded-proto")?.startsWith("https") ?? false;
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
     path: "/",
@@ -99,35 +85,34 @@ export async function getCurrentUser() {
 export async function requireUser() {
   const user = await getCurrentUser();
   if (!user) {
-    const err = new Error("Please log in to continue.");
+    const err = new Error("Unauthorized");
     (err as Error & { status?: number }).status = 401;
     throw err;
   }
   return user;
 }
 
-/**
- * Move a legacy guest session's saved data into a real account after login.
- * New visitors no longer get silent guest accounts; this only runs when a
- * pre-existing guest cookie is presented alongside a real login.
- */
+/** Ensure a session exists; creates an anonymous account on first visit. */
+export async function ensureGuestSession() {
+  const existing = await getCurrentUser();
+  if (existing) return existing;
+  const [user] = await db.insert(users).values({ name: "Guest", isAnonymous: true }).returning();
+  await createSession(user.id);
+  return user;
+}
+
+/** Move a guest's saved data into an existing account after login. */
 export async function mergeGuestInto(guestId: string, userId: string) {
   await db.execute(sql`update games g set user_id = ${userId} where user_id = ${guestId}
     and not exists (select 1 from games x where x.user_id = ${userId} and x.external_id = g.external_id)`);
   await db.execute(sql`update puzzle_attempts set user_id = ${userId} where user_id = ${guestId}`);
-  await db.execute(sql`update exercise_progress set user_id = ${userId} where user_id = ${guestId}
-    and not exists (select 1 from exercise_progress x where x.user_id = ${userId} and x.kind = exercise_progress.kind and x.item_id = exercise_progress.item_id)`);
   await db.execute(sql`update training_logs set user_id = ${userId} where user_id = ${guestId}`);
   await db.execute(sql`update saved_positions set user_id = ${userId} where user_id = ${guestId}`);
-  // The guest identity is retired once its data has moved.
-  await db.delete(sessions).where(eq(sessions.userId, guestId));
-  await db.delete(users).where(eq(users.id, guestId));
 }
 
 export type SafeUser = {
   id: string;
   name: string;
-  username: string | null;
   email: string | null;
   chesscomUsername: string | null;
   lichessUsername: string | null;
@@ -143,7 +128,6 @@ export function toSafeUser(u: typeof users.$inferSelect): SafeUser {
   return {
     id: u.id,
     name: u.name,
-    username: u.username ?? null,
     email: u.email,
     chesscomUsername: u.chesscomUsername,
     lichessUsername: u.lichessUsername,

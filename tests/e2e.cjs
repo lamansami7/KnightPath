@@ -34,25 +34,10 @@ const SHOTS = process.env.SHOTS;
     }
   };
 
-  const stamp = String(Date.now()).slice(-6);
-  await step("visitor sees the landing page with no prefilled player", async () => {
+  await step("dashboard auto-connects and shows data", async () => {
     await page.goto(U + "/");
-    await page.getByRole("heading", { name: /Understand your chess/ }).waitFor({ timeout: 30000 });
-    const value = await page.getByPlaceholder("Enter your Chess.com username").inputValue();
-    if (value) throw new Error("username input was prefilled: " + value);
-    await page.getByPlaceholder("Enter your Chess.com username").fill("no-such-user-xyzzy");
-    await page.getByRole("button", { name: "Analyze My Games" }).click();
-    await page.getByRole("alert").waitFor({ timeout: 30000 });
-    await shot(page, "landing");
-  });
-  await step("sign up creates an account and lands on the dashboard", async () => {
-    await page.goto(U + "/auth/signup");
-    await page.getByLabel(/KnightPath username/).fill("e2e" + stamp);
-    await page.getByLabel(/Email address/).fill(`e2e${stamp}@example.com`);
-    await page.getByLabel(/^Password$/, { exact: true }).fill("password123");
-    await page.getByLabel(/Confirm password/).fill("password123");
-    await page.getByRole("button", { name: "Create account" }).click();
-    for (const title of ["Today's training", "Biggest weaknesses", "Recommended exercise", "Rating progress", "Results", "Training progress", "Recent games", "Recent reviews", "Quick access"]) await page.getByRole("heading", { name: title }).waitFor({ timeout: 30000 });
+    await page.getByText(/Chess\.com connected/).waitFor({ timeout: 60000 });
+    for (const title of ["Today's training", "Biggest weaknesses", "Recommended exercise", "Rating progress", "Results", "Training progress", "Recent games", "Recent reviews", "Quick access"]) await page.getByRole("heading", { name: title }).waitFor();
     await page.waitForTimeout(1200);
     await shot(page, "dashboard");
   });
@@ -65,7 +50,6 @@ const SHOTS = process.env.SHOTS;
   });
   await step("chess.com month browser picks games", async () => {
     await page.goto(U + "/connect");
-    await page.getByPlaceholder("Chess.com username").fill(process.env.CHESSCOM_TEST_USER || "erik");
     await page.getByRole("button", { name: "Find player" }).click();
     await page.getByRole("button", { name: "Pick games" }).first().click();
     await page.getByText(/Select all new/).waitFor();

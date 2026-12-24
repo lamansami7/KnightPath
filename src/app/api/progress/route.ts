@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { exerciseProgress, puzzleAttempts, trainingLogs } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
 export async function GET() {
   let user;
@@ -31,33 +31,29 @@ export async function POST(req: Request) {
   if (!kinds.includes(body?.kind) || typeof body?.itemId !== "string" || !body.itemId || body.itemId.length > 100) {
     return NextResponse.json({ error: "A valid kind and itemId are required." }, { status: 400 });
   }
-  // Atomic upsert on (user, kind, item): a select-then-write race lost
-  // updates (and could hit the unique index) when the same exercise was
-  // recorded twice at once, e.g. by a double-invoked effect.
-  const now = new Date();
-  await db
-    .insert(exerciseProgress)
-    .values({
+  const existing = await db
+    .select()
+    .from(exerciseProgress)
+    .where(and(eq(exerciseProgress.userId, user.id), eq(exerciseProgress.kind, body.kind), eq(exerciseProgress.itemId, body.itemId)))
+    .limit(1);
+  const values = {
+    // Mistake drills follow the latest result (spaced repetition); courses stay completed.
+    completed: body.kind === "review" ? Boolean(body.completed) : Boolean(body.completed) || Boolean(existing[0]?.completed),
+    score: Number.isInteger(body.score) ? Math.max(0, Math.min(1000, body.score)) : null,
+    bestResult: typeof body.bestResult === "string" ? body.bestResult : null,
+    attempts: ((existing[0]?.attempts ?? 0) + 1),
+    updatedAt: new Date(),
+  };
+  if (existing[0]) {
+    await db.update(exerciseProgress).set(values).where(eq(exerciseProgress.id, existing[0].id));
+  } else {
+    await db.insert(exerciseProgress).values({
       userId: user.id,
       kind: body.kind,
       itemId: body.itemId,
-      // Mistake drills follow the latest result (spaced repetition); courses stay completed.
-      completed: Boolean(body.completed),
-      score: Number.isInteger(body.score) ? Math.max(0, Math.min(1000, body.score)) : null,
-      bestResult: typeof body.bestResult === "string" ? body.bestResult : null,
-      attempts: 1,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: [exerciseProgress.userId, exerciseProgress.kind, exerciseProgress.itemId],
-      set: {
-        completed: body.kind === "review" ? Boolean(body.completed) : sql`coalesce(${exerciseProgress.completed}, false) or ${Boolean(body.completed)}`,
-        score: Number.isInteger(body.score) ? Math.max(0, Math.min(1000, body.score)) : null,
-        bestResult: typeof body.bestResult === "string" ? body.bestResult : null,
-        attempts: sql`${exerciseProgress.attempts} + 1`,
-        updatedAt: now,
-      },
+      ...values,
     });
+  }
   if (body.kind === "puzzle") {
     await db.insert(puzzleAttempts).values({
       userId: user.id,
