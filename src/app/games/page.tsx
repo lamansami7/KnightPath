@@ -52,20 +52,29 @@ export default function GamesPage() {
     const controller = new AbortController();
     abort.current = controller;
     setRunning(true);
+    let doneCount = 0;
+    let failedCount = 0;
     try {
       for (let i = 0; i < targets.length; i++) {
-        const review = await reviewGame(targets[i].pgn, {
-          depth: 12,
-          movetime: 400,
-          signal: controller.signal,
-          onProgress: (d, t) => setJob(`Game ${i + 1} of ${targets.length} · ${Math.round((d / t) * 100)}%`),
-        });
-        await patchJson(`/api/games/${targets[i].id}`, { analysis: review, accuracyWhite: review.accuracyWhite, accuracyBlack: review.accuracyBlack });
-        await reload();
+        if (controller.signal.aborted) break;
+        try {
+          const review = await reviewGame(targets[i].pgn, {
+            depth: 12,
+            movetime: 400,
+            signal: controller.signal,
+            onProgress: (d, t) => setJob(`Game ${i + 1} of ${targets.length} · ${Math.round((d / t) * 100)}%`),
+          });
+          await patchJson(`/api/games/${targets[i].id}`, { analysis: review, accuracyWhite: review.accuracyWhite, accuracyBlack: review.accuracyBlack });
+          doneCount++;
+        } catch (e) {
+          if (controller.signal.aborted) break;
+          // One bad game must not abandon the rest of the batch.
+          failedCount++;
+          setJob(`Game ${i + 1} of ${targets.length} failed (${e instanceof Error ? e.message : "unknown error"}) — continuing…`);
+        }
       }
-      setJob("");
-    } catch (e) {
-      setJob(controller.signal.aborted ? "" : e instanceof Error ? e.message : "Analysis failed");
+      if (doneCount > 0) await reload();
+      setJob(controller.signal.aborted ? "" : failedCount ? `Finished with ${failedCount} failure${failedCount > 1 ? "s" : ""} out of ${targets.length}.` : targets.length ? `${doneCount} game${doneCount === 1 ? "" : "s"} reviewed.` : "");
     } finally {
       abort.current = null;
       setRunning(false);

@@ -21,9 +21,16 @@ export async function GET(req: Request) {
   try {
     const list = await fetchMonth(username, month);
     const user = await getCurrentUser().catch(() => null);
-    const saved = user && list.length
-      ? await db.select({ id: games.externalId }).from(games).where(and(eq(games.userId, user.id), inArray(games.externalId, list.map((g) => g.url))))
-      : [];
+    // The preview must survive a database hiccup: worst case every game
+    // shows as “not imported yet” instead of the whole preview failing.
+    const saved =
+      user && list.length
+        ? await db
+            .select({ id: games.externalId })
+            .from(games)
+            .where(and(eq(games.userId, user.id), inArray(games.externalId, list.map((g) => g.url))))
+            .catch(() => [])
+        : [];
     const have = new Set(saved.map((s) => s.id));
     return NextResponse.json({
       games: list

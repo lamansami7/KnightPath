@@ -163,8 +163,14 @@ export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; ta
 
 /** Shown instead of personal data when a visitor has no KnightPath account yet. */
 export function AuthPrompt({ title = "Sign in to continue", children }: { title?: string; children?: ReactNode }) {
-  const next = typeof window !== "undefined" ? encodeURIComponent(window.location.pathname + window.location.search) : "";
-  const suffix = next ? `?next=${next}` : "";
+  // window.location differs between server and client, which is exactly the
+  // kind of divergence React hydration reports. Adjust state during render
+  // (the pattern used by Board/AppShell): adjusted before commit, so the
+  // hydrated tree is consistent and the server render stays "".
+  const [suffix, setSuffix] = useState("");
+  if (suffix === "" && typeof window !== "undefined") {
+    setSuffix(`?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  }
   return (
     <div className="panel p-8 text-center max-w-lg mx-auto" role="status">
       <p className="text-4xl" aria-hidden="true">🔒</p>

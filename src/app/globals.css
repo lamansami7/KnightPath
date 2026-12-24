@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --bg: #0c111d;
   --panel: #141b2b;
   --panel2: #1c2437;
@@ -25,6 +26,7 @@
   --sidebar: #21201d;
 }
 :root.light {
+  color-scheme: light;
   --bg: #eef0f5;
   --panel: #ffffff;
   --panel2: #f1f3f8;
@@ -60,15 +62,19 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
+::selection { background: color-mix(in srgb, var(--gold) 55%, transparent); }
 button, a, select, label { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 @layer components {
-  .panel { @apply bg-panel rounded-xl border border-line shadow-[0_2px_10px_rgba(0,0,0,.18)]; }
+  .panel { @apply bg-panel rounded-xl border border-line; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-bold cursor-pointer select-none disabled:opacity-40 disabled:cursor-default; transition: transform .08s, filter .15s, background-color .15s; }
   .btn:enabled:active, a.btn:active { transform: translateY(2px); }
-  .btn-gold { color: #17120a; background: linear-gradient(#e6c776, #c59c42); box-shadow: inset 0 -3px 0 #94711f, 0 2px 10px rgba(217,180,90,.18); }
+  /* Flat gold, no gradient/glow: one restrained accent, used consistently. */
+  .btn-gold { color: #17120a; background: var(--gold); box-shadow: inset 0 -2px 0 rgba(0,0,0,.22); }
   .btn-gold:enabled:hover, a.btn-gold:hover { filter: brightness(1.08); }
   .btn-gray { @apply bg-panel3 text-ink; box-shadow: inset 0 -3px 0 rgba(0,0,0,.22); }
   .btn-gray:enabled:hover, a.btn-gray:hover { filter: brightness(1.14); }
@@ -79,7 +85,9 @@ button, a, select, label { -webkit-tap-highlight-color: transparent; }
   .card { @apply bg-panel rounded-xl border border-line transition duration-200 hover:-translate-y-0.5 hover:bg-panel2 hover:shadow-[0_8px_22px_rgba(0,0,0,.3)]; }
 }
 
-.board-column { width: 100%; max-width: max(300px, min(100%, calc(100vh - 134px))); margin-inline: auto; }
+/* Never force a minimum width: on narrow phones the board must shrink to
+   the screen instead of overflowing (touch targets stay usable ≥280px). */
+.board-column { width: 100%; max-width: min(100%, calc(100vh - 134px)); margin-inline: auto; }
 .board-wrap { position: relative; width: 100%; container-type: inline-size; }
 .check-glow { background: radial-gradient(circle, #ff0000 0%, rgba(231,0,0,.65) 35%, transparent 72%); animation: fade .3s ease-out; }
 

@@ -2,7 +2,7 @@ import { clientKey, rateLimit, tooMany } from "@/lib/server/rate-limit";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { createSession, getCurrentUser, mergeGuestInto, toSafeUser, verifyPassword } from "@/lib/auth";
+import { createSession, dummyVerify, getCurrentUser, mergeGuestInto, toSafeUser, verifyPassword } from "@/lib/auth";
 import { eq, or, sql } from "drizzle-orm";
 
 export async function POST(req: Request) {
@@ -28,7 +28,10 @@ export async function POST(req: Request) {
     )
     .limit(1);
   const user = rows[0];
-  if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+  // Unknown account, password-less legacy row, or wrong password all take
+  // one scrypt verification and return the same message (no user enumeration).
+  const passwordOk = user?.passwordHash ? verifyPassword(password, user.passwordHash) : dummyVerify(password);
+  if (!user || !passwordOk) {
     return NextResponse.json({ error: "Username or email and password don't match. Check both and try again." }, { status: 401 });
   }
   const guest = await getCurrentUser();

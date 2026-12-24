@@ -89,7 +89,7 @@ function Dashboard() {
 
   return (
     <div className="space-y-4">
-      <header className="panel p-4 sm:p-5 flex flex-wrap items-center gap-4 rise bg-gradient-to-r from-panel to-panel2">
+      <header className="panel p-4 sm:p-5 flex flex-wrap items-center gap-4 rise">
         {user?.avatar ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={user.avatar} alt="" className="w-16 h-16 rounded-xl ring-2 ring-gold/60" />

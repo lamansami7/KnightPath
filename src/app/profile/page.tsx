@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { useAccount, useGames } from "@/components/account";
 import { AuthPrompt, PageTitle } from "@/components/ui";
 import { patchJson } from "@/lib/api-client";
@@ -10,6 +11,7 @@ import { streak } from "@/lib/training/plan";
 
 export default function ProfilePage() {
   const { user, refresh, logout } = useAccount();
+  const router = useRouter();
   const { games } = useGames();
   const { progress, attempts, logs } = useProgress();
   const [name, setName] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export default function ProfilePage() {
         <Link href="/settings" className="btn btn-gray w-full">Account settings &amp; password</Link>
         <button
           className="btn btn-gray w-full"
-          onClick={async () => { await logout(); location.href = "/"; }}
+          onClick={async () => { await logout(); router.push("/"); }}
         >
           Log out
         </button>

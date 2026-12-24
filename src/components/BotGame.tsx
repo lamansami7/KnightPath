@@ -17,6 +17,8 @@ import { play } from "@/lib/sound";
 
 const TIMES = [["0", "No clock"], ["1+0", "1 min"], ["3+2", "3 | 2"], ["5+0", "5 min"], ["10+0", "10 min"], ["15+10", "15 | 10"]] as const;
 const MARKS: [number, number][] = [[250, 1], [1000, 6], [1600, 12], [2000, 16], [2400, 20], [3200, 25]];
+// The unfinished-game slot is scoped per account: on a shared Chromebook the
+// next signed-in student must not inherit someone else's half-played bot game.
 const SAVE_KEY = "kp-bot-game";
 type Phase = "setup" | "playing" | "over";
 
@@ -26,13 +28,14 @@ function clock(ms: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function Face({ bot, size }: { bot: Bot; size: number }) {
-  if (bot.image) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={bot.image} alt="" className="rounded-lg object-cover shrink-0" style={{ width: size, height: size }} />;
-  }
+/**
+ * Bot portraits: no /bots/*.jpg files ship with KnightPath, so every named
+ * bot's image 404s. Render the photo only if it actually loads; otherwise
+ * fall back to the drawn avatar (elo badge) instead of a broken-image icon.
+ */
+function FaceSvg({ bot, size }: { bot: Bot; size: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" className="shrink-0" aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 48 48" className="shrink-0 rounded-lg" aria-hidden>
       {[11, 17, 23, 29, 35].map((p) => (
         <g key={p} fill="#c9c7c5">
           <rect x={p} y="1" width="2.5" height="7" /><rect x={p} y="40" width="2.5" height="7" /><rect x="1" y={p} width="7" height="2.5" /><rect x="40" y={p} width="7" height="2.5" />
@@ -42,6 +45,39 @@ function Face({ bot, size }: { bot: Bot; size: number }) {
       <text x="24" y="31" textAnchor="middle" fontSize="19" fontWeight="900" fill="#d6d5d4">{eloLevel(bot.elo)}</text>
       <path d="M32 9h7v7z" fill="#81b64c" />
     </svg>
+  );
+}
+
+function Face({ bot, size }: { bot: Bot; size: number }) {
+  const [broken, setBroken] = useState(false);
+  const [prevImage, setPrevImage] = useState(bot.image);
+  if (prevImage !== bot.image) {
+    setPrevImage(bot.image);
+    setBroken(false);
+  }
+  if (bot.image && !broken) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={bot.image} alt="" className="rounded-lg object-cover shrink-0" style={{ width: size, height: size }} onError={() => setBroken(true)} />;
+  }
+  return <FaceSvg bot={bot} size={size} />;
+}
+
+/** Picker thumbnail with the same graceful fallback as Face. */
+function BotThumb({ bot, className }: { bot: Bot; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  const [prevImage, setPrevImage] = useState(bot.image);
+  if (prevImage !== bot.image) {
+    setPrevImage(bot.image);
+    setBroken(false);
+  }
+  if (bot.image && !broken) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={bot.image} alt="" className={className} onError={() => setBroken(true)} />;
+  }
+  return (
+    <span className={`flex items-center justify-center bg-panel3 font-black text-gold ${className ?? ""}`} aria-hidden>
+      <FaceSvg bot={bot} size={48} />
+    </span>
   );
 }
 
@@ -77,6 +113,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
   const gameNo = useRef(0);
 
   const myName = user?.chesscomUsername ?? user?.name ?? "You";
+  const saveKey = user && !user.isAnonymous ? `${SAVE_KEY}:${user.id}` : `${SAVE_KEY}:guest`;
   const chess = useMemo(() => {
     const c = new Chess();
     for (const s of sans) c.move(s);
@@ -94,7 +131,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
   useEffect(() => {
     queueMicrotask(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null");
+      const saved = JSON.parse(localStorage.getItem(saveKey) ?? "null");
       if (saved?.sans?.length) {
         setBot(findBot(saved.name, saved.elo));
         setMe(saved.me);
@@ -108,15 +145,18 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
         setPhase("playing");
       }
     } catch {
-      localStorage.removeItem(SAVE_KEY);
+      localStorage.removeItem(saveKey);
     }
     restored.current = true;
     });
+    // Runs once on mount; saveKey is fixed by then because the app shell
+    // only renders pages after the account request has settled.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!restored.current) return;
-    if (phase === "playing" && sans.length) localStorage.setItem(SAVE_KEY, JSON.stringify({ name: bot.name, elo: bot.elo, me, time, sans, clocks, takebacks, hints }));
-    else if (phase !== "setup") localStorage.removeItem(SAVE_KEY);
+    if (phase === "playing" && sans.length) localStorage.setItem(saveKey, JSON.stringify({ name: bot.name, elo: bot.elo, me, time, sans, clocks, takebacks, hints }));
+    else if (phase !== "setup") localStorage.removeItem(saveKey);
   }, [sans, clocks, phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const finish = async (result: string, reason: string) => {
@@ -209,10 +249,12 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
 
   useEffect(() => {
     if (!showEval || phase === "setup") return;
-    let live = true;
-    analyzePosition(shownFen, { depth: 12, movetime: 300, skip: () => !live }).then((r) => live && setEvaluation(r.eval)).catch(() => {});
+    const controller = new AbortController();
+    analyzePosition(shownFen, { depth: 12, movetime: 300, signal: controller.signal })
+      .then((r) => !controller.signal.aborted && setEvaluation(r.eval))
+      .catch(() => {});
     return () => {
-      live = false;
+      controller.abort();
     };
   }, [shownFen, showEval, phase]);
 
@@ -237,7 +279,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
 
   const start = () => {
     gameNo.current++;
-    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(saveKey);
     setConfirming(false);
     const color = colorPick === "r" ? (Math.random() < 0.5 ? "w" : "b") : colorPick;
     setMe(color);
@@ -348,8 +390,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
             {groups.map((g) => (
               <div key={g.title} className="rounded-lg bg-panel2">
                 <button className="flex w-full h-[50px] items-center gap-4 pl-0 pr-4 font-extrabold text-[15px] transition hover:brightness-125" onClick={() => setOpenGroup(openGroup === g.title ? null : g.title)} aria-expanded={openGroup === g.title}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={g.bots[g.title === "Beginner" ? 0 : g.bots.length - 1].image!} alt="" className="h-[50px] w-[50px] rounded-l-lg object-cover" />
+                  <BotThumb bot={g.bots[g.title === "Beginner" ? 0 : g.bots.length - 1]} className="h-[50px] w-[50px] shrink-0 rounded-l-lg overflow-hidden [&>svg]:w-full [&>svg]:h-full" />
                   <span className="flex-1 text-left">{g.title}</span>
                   <span className="text-sm font-medium text-muted">{g.bots.length} bots</span>
                 </button>
@@ -357,8 +398,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
                   <div className="grid grid-cols-5 gap-1.5 p-2">
                     {g.bots.map((b, i) => (
                       <button key={b.name} onClick={() => { setBot(b); play("move"); }} aria-label={`${b.name} ${b.elo}`} title={`${b.name} · ${b.elo}`} style={{ animationDelay: `${i * 30}ms` }} className={`rise rounded-lg border-[3px] transition hover:-translate-y-1 ${bot.name === b.name && bot.elo === b.elo ? "border-gold" : "border-transparent"}`}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={b.image!} alt="" className="w-full aspect-square rounded-[5px]" />
+                        <BotThumb bot={b} className="w-full aspect-square rounded-[5px] overflow-hidden [&>svg]:w-full [&>svg]:h-full" />
                         <span className="block text-[11px] font-bold text-muted">{b.elo}</span>
                       </button>
                     ))}

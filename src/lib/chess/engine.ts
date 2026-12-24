@@ -39,39 +39,146 @@ export interface Analysis {
   depth: number;
 }
 
+/**
+ * Stockfish 19.0.2 "lite-single" (nmrugg/stockfish.js, GPLv3): a single-threaded
+ * ~1.8 MB WASM build — the lightest real Stockfish that still plays at full
+ * strength, which matters on a Chromebook. The JS derives the WASM URL from its
+ * own URL by replacing `.js` with `.wasm`, so the pair MUST ship together:
+ *
+ *   public/engine/stockfish-19-lite-single.js    (sha256 2ecba877…)
+ *   public/engine/stockfish-19-lite-single.wasm  (sha256 ee4f115b…)
+ *
+ * The WASM file was missing from this repo until 2026-12-24, which is why every
+ * engine feature hung forever: the worker fetched a 404 and never answered
+ * `uci`. `npm run engine:check` (scripts/fetch-stockfish.mjs) verifies the
+ * pair; tests/engine.test.mjs boots the real files end to end.
+ */
 const ENGINE_URL = "/engine/stockfish-19-lite-single.js";
+const ENGINE_WASM_URL = "/engine/stockfish-19-lite-single.wasm";
+const BOOT_TIMEOUT_MS = 20000;
+
+export class EngineError extends Error {
+  readonly code: "unsupported" | "asset" | "boot-timeout" | "search-timeout" | "worker-error";
+  constructor(code: EngineError["code"], message: string) {
+    super(message);
+    this.name = "EngineError";
+    this.code = code;
+  }
+}
+
+/** Is the companion WASM actually served? Checked once per boot so a missing
+ *  asset fails in milliseconds with a precise message instead of a 20 s hang. */
+let wasmChecked: Promise<void> | null = null;
+function checkEngineAssets(): Promise<void> {
+  wasmChecked ??= (async () => {
+    let res: Response;
+    try {
+      res = await fetch(ENGINE_WASM_URL, { method: "HEAD", cache: "no-cache" });
+      if (res.status === 405 || res.status === 501) {
+        // A host that refuses HEAD: probe with a one-byte range request instead.
+        res = await fetch(ENGINE_WASM_URL, { headers: { Range: "bytes=0-0" }, cache: "no-cache" });
+      }
+    } catch {
+      throw new EngineError("asset", "Stockfish could not be loaded: the engine files did not arrive. Check your connection and reload the page.");
+    }
+    if (!res.ok) {
+      throw new EngineError(
+        "asset",
+        `Stockfish could not be loaded: the engine file ${ENGINE_WASM_URL} returned HTTP ${res.status}. This is a deployment problem (a missing engine file), not your browser — please report it.`,
+      );
+    }
+    const type = res.headers.get("content-type") ?? "";
+    if (type && !type.includes("application/wasm") && !type.includes("octet-stream")) {
+      // instantiateStreaming refuses non-WASM MIME; the worker would fail opaquely.
+      throw new EngineError("asset", `Stockfish could not be loaded: the engine file was served as “${type}” instead of application/wasm. This is a server configuration problem — please report it.`);
+    }
+  })().catch((e) => {
+    wasmChecked = null; // a later boot may retry after a transient failure
+    throw e;
+  });
+  return wasmChecked;
+}
 
 class Engine {
   private worker: Worker | null = null;
   private booting: Promise<Worker> | null = null;
+  private bootReject: ((e: Error) => void) | null = null;
+  private bootTimer: ReturnType<typeof setTimeout> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private onLine: ((line: string) => void) | null = null;
   private abandon: (() => void) | null = null;
   private generation = 0;
 
+  private killWorker() {
+    if (this.bootTimer) clearTimeout(this.bootTimer);
+    this.bootTimer = null;
+    this.worker?.terminate();
+    this.worker = null;
+    this.booting = null;
+    this.bootReject = null;
+    this.onLine = null;
+  }
+
   private boot(): Promise<Worker> {
     if (this.booting) return this.booting;
-    this.booting = new Promise<Worker>((resolve, reject) => {
-      const worker = new Worker(ENGINE_URL);
-      const fail = () => {
-        clearTimeout(timer);
-        worker.terminate();
-        this.booting = null;
-        this.worker = null;
-        reject(new Error("Stockfish could not start. Check your connection and that your browser supports WebAssembly."));
-      };
-      const timer = setTimeout(fail, 30000);
-      worker.onerror = fail;
-      worker.onmessage = (e: MessageEvent) => {
-        const line = String(e.data);
-        if (line === "uciok") worker.postMessage("isready");
-        else if (line === "readyok" && !this.worker) {
-          clearTimeout(timer);
-          this.worker = worker;
-          resolve(worker);
-        } else this.onLine?.(line);
-      };
-      worker.postMessage("uci");
+    if (typeof Worker === "undefined") {
+      return Promise.reject(new EngineError("unsupported", "This browser does not support Web Workers, which Stockfish needs. Try a current version of Chrome, Edge, Firefox or Safari."));
+    }
+    if (typeof WebAssembly === "undefined") {
+      return Promise.reject(new EngineError("unsupported", "This browser does not support WebAssembly, which Stockfish needs. Try enabling it or use a current browser."));
+    }
+    this.booting = (async () => {
+      await checkEngineAssets(); // fast, specific failure if the .wasm is missing
+      return await new Promise<Worker>((resolve, reject) => {
+        let worker: Worker;
+        try {
+          worker = new Worker(ENGINE_URL);
+        } catch (e) {
+          reject(new EngineError("worker-error", `Stockfish could not start: this browser refused to create the engine worker (${e instanceof Error ? e.message : "unknown error"}).`));
+          return;
+        }
+        this.pendingWorker = worker;
+        const fail = (err: EngineError) => {
+          if (this.bootTimer) clearTimeout(this.bootTimer);
+          this.bootTimer = null;
+          if (this.pendingWorker === worker) this.pendingWorker = null;
+          worker.terminate();
+          if (this.booting) this.booting = null;
+          this.bootReject = null;
+          reject(err);
+        };
+        this.bootReject = reject;
+        this.bootTimer = setTimeout(
+          () => fail(new EngineError("boot-timeout", "Stockfish took too long to start (20 s). Your connection or device may be very slow — try again, or reload the page.")),
+          BOOT_TIMEOUT_MS,
+        );
+        worker.onerror = (e) => {
+          const detail = (e as ErrorEvent).message ? `: ${(e as ErrorEvent).message}` : "";
+          fail(new EngineError("worker-error", `Stockfish failed to start${detail}. The engine files may be corrupt or blocked — reload the page, and check any content blocker. `));
+        };
+        worker.onmessage = (e: MessageEvent) => {
+          const line = String(e.data);
+          if (line === "uciok") worker.postMessage("isready");
+          else if (line === "readyok") {
+            if (this.bootTimer) clearTimeout(this.bootTimer);
+            this.bootTimer = null;
+            this.bootReject = null;
+            if (this.pendingWorker === worker) this.pendingWorker = null;
+            this.worker = worker;
+            // From now on a worker error kills this engine; the next search boots a fresh one.
+            worker.onerror = () => {
+              this.killWorker();
+            };
+            worker.onmessage = (ev: MessageEvent) => this.onLine?.(String(ev.data));
+            resolve(worker);
+          }
+        };
+        worker.postMessage("uci");
+      });
+    })();
+    // A failed boot must not poison later calls: clear the cached promise.
+    this.booting.catch(() => {
+      this.booting = null;
     });
     return this.booting;
   }
@@ -79,7 +186,19 @@ class Engine {
   search(fen: string, opts: SearchOptions = {}): Promise<SearchResult> {
     const generation = this.generation;
     const cancelled = () => generation !== this.generation || !!opts.skip?.() || !!opts.signal?.aborted;
-    const task = this.queue.then(() => (cancelled() ? { lines: [], bestMove: null } : this.run(fen, opts)));
+    const task = this.queue.then(async () => {
+      if (cancelled()) return { lines: [], bestMove: null };
+      try {
+        return await this.run(fen, opts);
+      } catch (e) {
+        // One automatic recovery with a fresh worker, unless the caller
+        // cancelled (then the empty result is the caller's signal to stop).
+        if (cancelled() || this.generation !== generation) throw e;
+        this.killWorker();
+        if (opts.signal?.aborted || opts.skip?.()) return { lines: [], bestMove: null };
+        return await this.run(fen, opts);
+      }
+    });
     this.queue = task.catch(() => undefined);
     return task;
   }
@@ -88,36 +207,60 @@ class Engine {
     this.worker?.postMessage("stop");
   }
 
-  /** Free the worker's memory. Anything still waiting resolves as cancelled. */
+  /** Free the worker's memory and reject anything still booting. Waiting
+   *  searches resolve as cancelled; the engine object itself is discarded
+   *  by disposeEngine(), so the next getEngine() builds a fresh one. */
   dispose() {
     this.generation++;
+    if (this.bootTimer) clearTimeout(this.bootTimer);
+    this.bootTimer = null;
+    const reject = this.bootReject;
+    this.bootReject = null;
     this.abandon?.();
-    this.worker?.terminate();
+    this.abandon = null;
+    const worker = this.worker;
     this.worker = null;
     this.booting = null;
+    worker?.terminate();
+    // Boot waiters (including a run() still awaiting boot) must not hang.
+    // The in-flight boot promise's own worker is unreachable here, so also
+    // reject via the stored handler; the underlying worker reference is
+    // held by the boot closure and will time out harmlessly on its own —
+    // instead, terminate it through a dedicated field:
+    this.pendingWorker?.terminate();
+    this.pendingWorker = null;
+    reject?.(new EngineError("worker-error", "The engine was shut down before it finished starting."));
     this.onLine = null;
   }
+
+  private pendingWorker: Worker | null = null;
 
   private async run(fen: string, o: SearchOptions): Promise<SearchResult> {
     const worker = await this.boot();
     return new Promise((resolve, reject) => {
       const lines: Line[] = [];
+      let settled = false;
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        this.onLine = null;
+        this.abandon = null;
+        o.signal?.removeEventListener("abort", cancel);
+        fn();
+      };
       const timeout = setTimeout(
-        () => {
-          this.onLine = null;
-          worker.terminate();
-          this.worker = null;
-          this.booting = null;
-          reject(new Error("The engine stopped responding. Please try again."));
-        },
+        () =>
+          finish(() => {
+            // A hung engine is terminated so the next search boots a fresh one.
+            this.killWorker();
+            reject(new EngineError("search-timeout", "The engine stopped responding during analysis. It has been restarted — please try again."));
+          }),
         (o.movetime ?? 10000) + 20000,
       );
       const cancel = () => worker.postMessage("stop");
       o.signal?.addEventListener("abort", cancel, { once: true });
-      this.abandon = () => {
-        clearTimeout(timeout);
-        resolve({ lines: [], bestMove: null });
-      };
+      this.abandon = () => finish(() => resolve({ lines: [], bestMove: null }));
       this.onLine = (line) => {
         if (line.startsWith("info") && line.includes(" pv ") && !/(lower|upper)bound/.test(line)) {
           const score = line.match(/score (cp|mate) (-?\d+)/);
@@ -130,12 +273,8 @@ class Engine {
             pv: line.split(" pv ")[1].trim().split(" "),
           };
         } else if (line.startsWith("bestmove")) {
-          clearTimeout(timeout);
-          this.onLine = null;
-          this.abandon = null;
-          o.signal?.removeEventListener("abort", cancel);
           const best = line.split(" ")[1];
-          resolve({ lines: lines.filter(Boolean), bestMove: best && best !== "(none)" ? best : null });
+          finish(() => resolve({ lines: lines.filter(Boolean), bestMove: best && best !== "(none)" ? best : null }));
         }
       };
       worker.postMessage(`setoption name MultiPV value ${o.multipv ?? 1}`);
@@ -154,14 +293,20 @@ export function getEngine(name = "analysis"): Engine {
   return (engines[name] ??= new Engine());
 }
 
-/** Decide how many engines a review may run, from the hardware and the user's choice. */
+/**
+ * Decide how many engines a review may run, from the hardware and the user's choice.
+ * Automatic is deliberately conservative (at most 2) because KnightPath targets
+ * Chromebooks: deviceMemory is unavailable in some browsers, and four WASM
+ * engines on a weak device exhaust memory long before they help. Users who
+ * want more can pick 3 or 4 explicitly in Settings.
+ */
 export function chooseWorkers(cores: number, memoryGb: number | undefined, choice: string): number {
   const fromCores = Math.max(1, Math.min(4, cores - 1));
+  if (choice === "3" || choice === "4") return Math.min(Number(choice), Math.max(1, cores), 4);
   if (choice !== "auto") return Math.max(1, Math.min(Number(choice) || 1, cores, 4));
-  // Each engine needs its own memory; keep low-end Chromebooks and phones light.
   if (memoryGb !== undefined && memoryGb <= 2) return 1;
-  if (memoryGb !== undefined && memoryGb <= 4) return Math.min(2, fromCores);
-  return fromCores;
+  // Unknown memory (Firefox/Safari) or modest hardware: stay light.
+  return Math.min(2, fromCores);
 }
 
 export function reviewWorkers(): number {
@@ -172,6 +317,7 @@ export function reviewWorkers(): number {
 
 export function disposeEngine(name: string) {
   engines[name]?.dispose();
+  delete engines[name];
 }
 
 /** Evaluate a position, handling finished games without asking the engine. */

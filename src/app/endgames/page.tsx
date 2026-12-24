@@ -116,6 +116,7 @@ export default function EndgamesPage() {
     const id = run.current;
     let cancelled = false;
     const stale = () => cancelled || id !== run.current;
+    const controller = new AbortController();
     (async () => {
       if (chess.isGameOver()) {
         if (chess.isCheckmate()) conclude(chess.turn() !== exercise.player, chess.turn() !== exercise.player ? "Checkmate! Objective complete." : "You were checkmated.");
@@ -124,7 +125,7 @@ export default function EndgamesPage() {
       }
       if (!sans.length && mine) return;
       setBusy(true);
-      const r = await analyzePosition(fen, STRONG);
+      const r = await analyzePosition(fen, { ...STRONG, signal: controller.signal });
       if (stale()) return;
       const score = userScore(r.eval, exercise.player);
       const promoted = sans.length > 0 && !mine && last?.promotion && score > 500;
@@ -138,10 +139,11 @@ export default function EndgamesPage() {
       }
       setBusy(false);
     })()
-      .catch((e) => !stale() && setError(e.message))
+      .catch((e) => !stale() && setError(e instanceof Error ? e.message : "The engine could not analyse this position."))
       .finally(() => !stale() && setBusy(false));
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [fen, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -192,7 +194,12 @@ export default function EndgamesPage() {
             </p>
             {hint && <p className="text-sm mt-2">💡 {exercise.hint}</p>}
             {(hint || outcome) && <p className="text-sm text-muted mt-2">{exercise.explanation}</p>}
-            {error && <p className="text-sm text-danger mt-2">{error}</p>}
+            {error && (
+              <p className="text-sm text-danger mt-2" role="alert">
+                {error}{" "}
+                <button className="underline font-bold" onClick={() => { setError(""); setAttempt((n) => n + 1); }}>Retry engine</button>
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2 mt-3">
               <button className="btn btn-gray" onClick={() => setHint(!hint)}>💡 Hint</button>
               <button className="btn btn-gray" disabled={!!outcome || busy} onClick={showMove}>Show move</button>

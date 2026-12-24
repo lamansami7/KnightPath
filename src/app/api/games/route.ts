@@ -31,6 +31,10 @@ export async function POST(req: Request) {
   const player = body?.playerName || user.chesscomUsername || user.lichessUsername || user.name;
   const result = await importGames(user.id, source, items, player);
   if (!result.imported && !result.duplicates) return NextResponse.json({ error: "No valid chess games were found in that PGN." }, { status: 400 });
-  const latest = await db.select({ id: games.id }).from(games).where(eq(games.userId, user.id)).orderBy(desc(games.createdAt)).limit(1);
-  return NextResponse.json({ ...result, latestId: latest[0]?.id ?? null });
+  // latestId comes from the import itself (the row just inserted, or its
+  // already-saved duplicate). Guessing "newest row in the table" can point
+  // at an unrelated game when timestamps tie inside a batch insert.
+  const latest =
+    result.latestId ?? (await db.select({ id: games.id }).from(games).where(eq(games.userId, user.id)).orderBy(desc(games.createdAt)).limit(1))[0]?.id ?? null;
+  return NextResponse.json({ ...result, latestId: latest });
 }
