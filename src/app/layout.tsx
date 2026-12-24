@@ -11,6 +11,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
+    // suppressHydrationWarning is scoped to <html> ONLY (one level deep): the
+    // theme/board preferences mutate <html> attributes from localStorage, and
+    // browser extensions inject their own attributes (e.g. rtrvr-*) onto it
+    // before hydration. It does not — and must not be used to — hide mismatches
+    // anywhere inside the app tree. See docs/AUDIT.md.
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased">
         <AppShell>{children}</AppShell>

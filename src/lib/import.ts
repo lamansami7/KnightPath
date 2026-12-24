@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { games } from "@/db/schema";
 import { classifyTimeControl, openingFromUrl, pgnHeaders, replayPgn } from "@/lib/chess/pgn";
@@ -58,9 +59,21 @@ export async function importGames(userId: string, source: Source, items: ImportI
     });
   }
   let imported = 0;
+  let latestId: string | null = null;
   for (let i = 0; i < rows.length; i += 100) {
     const added = await db.insert(games).values(rows.slice(i, i + 100)).onConflictDoNothing().returning({ id: games.id });
     imported += added.length;
+    if (added.length) latestId = added[added.length - 1].id;
   }
-  return { imported, duplicates: rows.length - imported, invalid };
+  if (!latestId && rows.length) {
+    // Everything was a duplicate: point at the already-saved copy of the
+    // first row instead of whatever game happens to be newest in the table.
+    const [existing] = await db
+      .select({ id: games.id })
+      .from(games)
+      .where(and(eq(games.userId, userId), eq(games.externalId, rows[0].externalId!)))
+      .limit(1);
+    latestId = existing?.id ?? null;
+  }
+  return { imported, duplicates: rows.length - imported, invalid, latestId };
 }

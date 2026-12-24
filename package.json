@@ -7,9 +7,11 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --import ./tests/loader.mjs --test tests/unit.test.mjs",
+    "test": "node --experimental-transform-types --import ./tests/loader.mjs --test tests/unit.test.mjs tests/engine.test.mjs",
     "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "engine:fetch": "node scripts/fetch-stockfish.mjs --fetch",
+    "engine:check": "node scripts/fetch-stockfish.mjs --check"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

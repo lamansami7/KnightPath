@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAccount } from "@/components/account";
 import { AppearanceOptions } from "@/components/QuickSettings";
@@ -10,6 +11,7 @@ import { savePrefs, usePrefs } from "@/lib/prefs";
 
 export default function SettingsPage() {
   const { user, refresh, logout } = useAccount();
+  const router = useRouter();
   const prefs = usePrefs();
   const [error, setError] = useState("");
   const [current, setCurrent] = useState("");
@@ -45,8 +47,8 @@ export default function SettingsPage() {
         <AppearanceOptions />
         <div>
           <p className="font-bold mb-1">Analysis engines</p>
-          <p className="text-xs text-muted mb-2">How many Stockfish copies review a game at once. Choose 1 on a slow Chromebook.</p>
-          <Chips value={prefs.threads} onChange={(threads) => savePrefs({ threads })} options={[["auto", "Automatic"], ["1", "1"], ["2", "2"], ["4", "4"]]} />
+          <p className="text-xs text-muted mb-2">How many Stockfish copies review a game at once. Automatic stays light (at most 2) for Chromebooks — choose 1 if yours struggles, or more on a powerful machine.</p>
+          <Chips value={prefs.threads} onChange={(threads) => savePrefs({ threads })} options={[["auto", "Automatic"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]]} />
         </div>
         {signedIn ? (
           <div>
@@ -77,7 +79,7 @@ export default function SettingsPage() {
           {pwMsg && <p className={`text-sm ${pwMsg.startsWith("Password changed") ? "text-green" : "text-danger"}`} role="status">{pwMsg}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="submit" className="btn btn-gold" disabled={pwBusy || !current}>{pwBusy ? "Changing…" : "Change password"}</button>
-            <button type="button" className="btn btn-gray" onClick={async () => { await logout(); location.href = "/"; }}>Log out</button>
+            <button type="button" className="btn btn-gray" onClick={async () => { await logout(); router.push("/"); }}>Log out</button>
           </div>
         </form>
       )}

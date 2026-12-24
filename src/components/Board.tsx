@@ -43,7 +43,7 @@ const FILES = "abcdefgh";
 export function Piece({ code, set, className = "", style }: { code: string; set?: string; className?: string; style?: CSSProperties }) {
   const prefs = usePrefs();
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={`/pieces/${set ?? prefs.pieces}/${code}.svg`} alt={code} draggable={false} className={className} style={style} />;
+  return <img src={`/pieces/${set ?? prefs.pieces}/${code}.svg`} alt="" aria-hidden draggable={false} className={className} style={style} />;
 }
 
 /** Read piece placement directly so the editor can show incomplete positions. */
@@ -246,7 +246,7 @@ export default function Board({ fen, orientation = "w", movable = null, premove 
 
   return (
     <div className="board-wrap">
-      <div ref={ref} className={`relative grid grid-cols-8 grid-rows-8 w-full aspect-square select-none rounded-[3px] overflow-hidden ${canMove || canPremove || onSquare ? "touch-none" : ""}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)} onContextMenu={(e) => e.preventDefault()}>
+      <div ref={ref} role="img" aria-label={`Chessboard${chess ? `, ${turn === "w" ? "White" : "Black"} to move, position ${fen.split(" ")[0]}` : ""}`} className={`relative grid grid-cols-8 grid-rows-8 w-full aspect-square select-none rounded-[3px] overflow-hidden ${canMove || canPremove || onSquare ? "touch-none" : ""}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)} onContextMenu={(e) => e.preventDefault()}>
         {squares.map(({ col, row, square }) => {
           const light = (col + row) % 2 === 0;
           const target = legal.some((m) => m.to === square);

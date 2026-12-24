@@ -108,10 +108,14 @@ test("a weakness needs evidence from at least two games", () => {
 });
 
 test("engine helpers respect low-powered devices", () => {
-  assert.equal(chooseWorkers(8, 8, "auto"), 4);
+  // Automatic is capped at 2 (Chromebook-first); explicit choices may go to 4.
+  assert.equal(chooseWorkers(8, 8, "auto"), 2);
+  assert.equal(chooseWorkers(8, 8, "4"), 4);
   assert.equal(chooseWorkers(4, 4, "auto"), 2);
+  assert.equal(chooseWorkers(8, undefined, "auto"), 2);
   assert.equal(chooseWorkers(4, 2, "auto"), 1);
   assert.equal(chooseWorkers(2, undefined, "4"), 2);
+  assert.equal(chooseWorkers(2, undefined, "1"), 1);
   assert.equal(winChance({ cp: 0, mate: null }), 50);
   assert.equal(formatEval({ cp: -10000, mate: -3 }), "-M3");
 });
@@ -272,4 +276,53 @@ test("Chess.com month preview maps colors and results (mocked API, works signed-
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+const { reviewGame } = await import("@/lib/chess/review");
+
+test("game review rejects an unreadable PGN before touching the engine", async () => {
+  await assert.rejects(() => reviewGame("this is not a chess game at all", { depth: 4, movetime: 100 }), /no readable moves/i);
+  await assert.rejects(() => reviewGame("", { depth: 4, movetime: 100 }), /no readable moves/i);
+});
+
+test("training completion conditions: checkmate and stalemate are detected", () => {
+  // Back-rank mate in one (the shape of the "Back-rank mating pattern" drill).
+  const mate = new Chess("6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1");
+  mate.move({ from: "e1", to: "e8" });
+  assert.equal(mate.isCheckmate(), true);
+  // Classic KQ stalemate trap: queen covers every flight without giving check.
+  const stale = new Chess("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1");
+  assert.equal(stale.isStalemate(), true);
+  assert.equal(stale.isCheck(), false);
+  // Illegal moves are rejected by the rules engine the board relies on.
+  const start = new Chess();
+  assert.throws(() => start.move({ from: "e2", to: "e5" }));
+  assert.equal(start.move({ from: "e2", to: "e4" }).san, "e4");
+});
+
+test("hydration guards: extension-looking attributes are not in our code, suppression stays scoped to <html>", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const root = new URL("../src", import.meta.url).pathname;
+  const files = [];
+  const walk = async (dir) => {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) await walk(p);
+      else if (/\.tsx$/.test(e.name)) files.push(p);
+    }
+  };
+  await walk(root);
+  let suppressions = 0;
+  for (const f of files) {
+    const text = await readFile(f, "utf8");
+    // `rtrvr-ls` (seen in a Next.js hydration diff on the dashboard <section>)
+    // is injected by a browser extension, not by KnightPath: it must never
+    // appear in our source. See docs/AUDIT.md.
+    const codeOnly = text.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.doesNotMatch(codeOnly, /rtrvr/i, `extension attribute leaked into ${f}`);
+    suppressions += (text.match(/suppressHydrationWarning>/g) ?? []).length;
+  }
+  // Exactly one narrowly-scoped use: <html> in the root layout (theme prefs).
+  assert.equal(suppressions, 1);
 });

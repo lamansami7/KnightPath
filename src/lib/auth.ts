@@ -28,6 +28,14 @@ export function formatPasswordHash(password: string): string {
   return `${salt}:${hash}`;
 }
 
+/** Verified against when a login names no account (or one without a
+ *  password), so response timing does not reveal which usernames exist. */
+const DUMMY_HASH = "00000000000000000000000000000000:1af52f203b85d3b37e089b69d6c8e28c7885a6a0e51f657dca67c42981bf7b5e7f9f45eff865eb37f0ae7dde210d2c008e5885b042b558c8749e10b68b08bd14";
+export function dummyVerify(password: string): boolean {
+  verifyPassword(password, DUMMY_HASH);
+  return false;
+}
+
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -42,7 +50,13 @@ export async function createSession(userId: string): Promise<string> {
   const store = await cookies();
   // Over HTTPS the app may be shown inside an embedded preview frame, which
   // requires a partitioned SameSite=None cookie for the session to persist.
-  const https = (await headers()).get("x-forwarded-proto")?.startsWith("https") ?? false;
+  // Detect HTTPS from the proxy header, and also in production deploys
+  // (except explicit localhost development) so the session cookie is Secure
+  // even when a platform terminates TLS without forwarding the proto.
+  const h = await headers();
+  const host = h.get("host") ?? "";
+  const localHost = /(^|\.)localhost(:\d+)?$|^127\.0\.0\.1(:\d+)?$/.test(host);
+  const https = (h.get("x-forwarded-proto")?.startsWith("https") ?? false) || (process.env.NODE_ENV === "production" && !localHost);
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
     path: "/",
