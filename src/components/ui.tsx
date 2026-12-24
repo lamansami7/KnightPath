@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import GearButton from "./QuickSettings";
 import { Piece } from "./Board";
 import { CLASSES, type Classification } from "@/lib/chess/review";
@@ -161,18 +161,16 @@ export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; ta
   );
 }
 
-const emptySubscribe = () => () => {};
-
 /** Shown instead of personal data when a visitor has no KnightPath account yet. */
 export function AuthPrompt({ title = "Sign in to continue", children }: { title?: string; children?: ReactNode }) {
-  // useSyncExternalStore returns "" during SSR and hydration, then reads the
-  // real path + query on the client without triggering a render-phase setState
-  // or a hydration mismatch.
-  const next = useSyncExternalStore(
-    emptySubscribe,
-    () => `?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
-    () => "",
-  );
+  // window.location differs between server and client, which is exactly the
+  // kind of divergence React hydration reports. Adjust state during render
+  // (the pattern used by Board/AppShell): adjusted before commit, so the
+  // hydrated tree is consistent and the server render stays "".
+  const [suffix, setSuffix] = useState("");
+  if (suffix === "" && typeof window !== "undefined") {
+    setSuffix(`?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  }
   return (
     <div className="panel p-8 text-center max-w-lg mx-auto" role="status">
       <p className="text-4xl" aria-hidden="true">🔒</p>
@@ -181,8 +179,8 @@ export function AuthPrompt({ title = "Sign in to continue", children }: { title?
         {children ?? "Your games, analysis and training are saved to your own account. Create a free account to save progress — visitors can always browse lessons, tactics and the analysis board without signing in."}
       </p>
       <div className="flex flex-wrap justify-center gap-2 mt-5">
-        <Link href={`/auth/signup${next}`} className="btn btn-gold">Create free account</Link>
-        <Link href={`/auth/login${next}`} className="btn btn-gray">Log in</Link>
+        <Link href={`/auth/signup${suffix}`} className="btn btn-gold">Create free account</Link>
+        <Link href={`/auth/login${suffix}`} className="btn btn-gray">Log in</Link>
       </div>
     </div>
   );

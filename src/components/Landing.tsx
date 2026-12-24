@@ -45,7 +45,6 @@ export default function Landing() {
   const [player, setPlayer] = useState<PlayerPreview | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [brokenAvatar, setBrokenAvatar] = useState(false);
 
   const lookup = async (e: FormEvent) => {
     e.preventDefault();
@@ -59,7 +58,6 @@ export default function Landing() {
     setBusy(true);
     try {
       const p = await getJson<PlayerPreview>(`/api/chesscom/player?username=${encodeURIComponent(name)}`);
-      setBrokenAvatar(false);
       setPlayer(p);
     } catch (err) {
       setError(err instanceof Error ? err.message : "We couldn't look that profile up. Check the spelling and try again.");
@@ -122,9 +120,9 @@ export default function Landing() {
           {player && (
             <div className="mt-6 max-w-xl mx-auto rounded-xl border border-line bg-panel2 p-4 text-left page-enter" role="status">
               <div className="flex items-center gap-3">
-                {player.avatar && !brokenAvatar ? (
+                {player.avatar ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={player.avatar} alt="" className="w-14 h-14 rounded-lg object-cover" onError={() => setBrokenAvatar(true)} />
+                  <img src={player.avatar} alt="" className="w-14 h-14 rounded-lg object-cover" />
                 ) : (
                   <span className="w-14 h-14 rounded-lg bg-panel3 flex items-center justify-center text-xl font-black">{player.username.slice(0, 1).toUpperCase()}</span>
                 )}

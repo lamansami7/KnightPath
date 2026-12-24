@@ -41,23 +41,20 @@ function Trainer() {
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const seen = useRef(new Set<string>());
   const { games } = useGames(true);
-  const { user, ready } = useAccount();
-  const signedIn = !!user && !user.isAnonymous;
+  const { user } = useAccount();
   // Puzzle rating is personal: scope the stored value per account so a
   // shared Chromebook cannot leak one student's rating to the next.
-  const ratingKey = signedIn ? `kp-puzzle-rating:${user.id}` : "kp-puzzle-rating:guest";
+  const ratingKey = user && !user.isAnonymous ? `kp-puzzle-rating:${user.id}` : "kp-puzzle-rating:guest";
   const forYou = useMemo(() => [...new Set(detectWeaknesses(games).flatMap((w) => w.themes))], [games]);
   const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
 
   useEffect(() => {
-    if (ready && signedIn) {
-      getJson<{ attempts: Attempt[] }>("/api/progress").then((r) => {
-        setHistory(r.attempts);
-        r.attempts.forEach((a) => a.solved && seen.current.add(a.puzzleId));
-      }).catch(() => {});
-    }
+    getJson<{ attempts: Attempt[] }>("/api/progress").then((r) => {
+      setHistory(r.attempts);
+      r.attempts.forEach((a) => a.solved && seen.current.add(a.puzzleId));
+    }).catch(() => {});
     queueMicrotask(() => setRating(Number(localStorage.getItem(ratingKey)) || 800));
-  }, [ratingKey, ready, signedIn]);
+  }, [ratingKey]);
 
   const load = useCallback(
     (target?: number) => {

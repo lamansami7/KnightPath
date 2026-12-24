@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useAccount } from "./account";
 import { getJson } from "@/lib/api-client";
 import type { Log } from "@/lib/training/plan";
 
@@ -14,22 +13,11 @@ export interface ProgressData {
 const EMPTY: ProgressData = { progress: [], attempts: [], logs: [] };
 
 export function useProgress() {
-  const { user, ready } = useAccount();
-  const signedIn = !!user && !user.isAnonymous;
   const [data, setData] = useState<ProgressData>(EMPTY);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (!ready) return;
-    if (!signedIn) {
-      queueMicrotask(() => {
-        setData(EMPTY);
-        setError("");
-        setLoaded(true);
-      });
-      return;
-    }
     let live = true;
     getJson<ProgressData>("/api/progress")
       .then((r) => live && (setData(r), setError("")))
@@ -38,6 +26,6 @@ export function useProgress() {
     return () => {
       live = false;
     };
-  }, [tick, ready, signedIn]);
+  }, [tick]);
   return { ...data, error, loaded, reload: useCallback(() => setTick((t) => t + 1), []) };
 }

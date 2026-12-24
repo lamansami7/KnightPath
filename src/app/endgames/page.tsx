@@ -8,7 +8,6 @@ import { BoardLayout, Progress } from "@/components/ui";
 import { CATEGORIES, ENDGAMES, type Endgame } from "@/lib/chess/endgames";
 import { analyzePosition, formatEval, type Eval } from "@/lib/chess/engine";
 import { getJson, saveProgress } from "@/lib/api-client";
-import { useAccount } from "@/components/account";
 import { play } from "@/lib/sound";
 
 const STRONG = { depth: 18, movetime: 900 };
@@ -63,8 +62,6 @@ async function toExercise(fen: string, title: string): Promise<Endgame | null> {
 }
 
 export default function EndgamesPage() {
-  const { user, ready } = useAccount();
-  const signedIn = !!user && !user.isAnonymous;
   const [exercise, setExercise] = useState<Endgame>(ENDGAMES[0]);
   const [sans, setSans] = useState<string[]>([]);
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
@@ -78,11 +75,10 @@ export default function EndgamesPage() {
   const run = useRef(0);
 
   useEffect(() => {
-    if (!ready || !signedIn) return;
     getJson<{ progress: { kind: string; itemId: string; completed: boolean }[] }>("/api/progress")
       .then((r) => setDone(new Set(r.progress.filter((p) => p.kind === "endgame" && p.completed).map((p) => p.itemId))))
       .catch(() => {});
-  }, [ready, signedIn]);
+  }, []);
 
   const chess = useMemo(() => {
     const c = new Chess(exercise.fen);
@@ -161,7 +157,6 @@ export default function EndgamesPage() {
   };
 
   const showMove = async () => {
-    setError("");
     try {
       setBest((await analyzePosition(fen, STRONG)).bestMove);
     } catch (e) {
@@ -231,7 +226,7 @@ export default function EndgamesPage() {
             <button className="btn btn-gold w-full" disabled={busy} onClick={() => generate(randomEndgame)}>🎲 Random endgame</button>
             <div className="flex gap-2">
               <input className="input font-mono" placeholder="Custom position (FEN)" value={custom} onChange={(e) => setCustom(e.target.value)} />
-              <button className="btn btn-gray" disabled={busy || !custom.trim()} onClick={() => generate(() => { const fenText = custom.trim(); return Promise.resolve().then(() => toExercise(new Chess(fenText).fen(), "Custom practice")); })}>Play</button>
+              <button className="btn btn-gray" disabled={busy || !custom.trim()} onClick={() => generate(() => toExercise(new Chess(custom.trim()).fen(), "Custom practice"))}>Play</button>
             </div>
             <p className="text-xs text-muted">Build a custom position in <Link href="/analysis" className="underline">Analysis</Link> and copy its FEN.</p>
           </div>
