@@ -7,7 +7,7 @@ import Board, { type Arrow } from "@/components/Board";
 import { BoardLayout, Progress } from "@/components/ui";
 import { CATEGORIES, ENDGAMES, type Endgame } from "@/lib/chess/endgames";
 import { analyzePosition, formatEval, type Eval } from "@/lib/chess/engine";
-import { getJson, postJson } from "@/lib/api-client";
+import { getJson, saveProgress } from "@/lib/api-client";
 import { play } from "@/lib/sound";
 
 const STRONG = { depth: 18, movetime: 900 };
@@ -106,7 +106,7 @@ export default function EndgamesPage() {
     play(ok ? "win" : "wrong");
     if (ok && exercise.id !== "custom") {
       setDone((d) => new Set(d).add(exercise.id));
-      postJson("/api/progress", { kind: "endgame", itemId: exercise.id, completed: true, logTraining: true }).catch(() => {});
+      saveProgress({ kind: "endgame", itemId: exercise.id, completed: true, logTraining: true });
     }
   };
 

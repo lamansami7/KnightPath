@@ -6,7 +6,7 @@ import { Chess } from "chess.js";
 import Board from "@/components/Board";
 import { Chips, PageTitle, Progress } from "@/components/ui";
 import { COURSES, LESSONS, LESSON_DEMOS, LESSON_TASKS, type Lesson } from "@/lib/chess/lessons";
-import { getJson, postJson } from "@/lib/api-client";
+import { getJson, saveProgress } from "@/lib/api-client";
 import { play } from "@/lib/sound";
 
 function Lessons() {
@@ -98,7 +98,7 @@ function LessonView({ lesson, onBack, onNext, onDone }: { lesson: Lesson; onBack
   useEffect(() => {
     if (!passed) return;
     onDone();
-    postJson("/api/progress", { kind: "lesson", itemId: lesson.id, completed: true, logTraining: true, minutes: lesson.minutes }).catch(() => {});
+    saveProgress({ kind: "lesson", itemId: lesson.id, completed: true, logTraining: true, minutes: lesson.minutes });
   }, [passed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onMove = (from: string, to: string, promotion?: string) => {

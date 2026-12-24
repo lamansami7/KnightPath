@@ -3,14 +3,15 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { games } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import { errorResponse, fetchMonth } from "@/lib/server/chesscom";
+import { ChessComError, errorResponse, fetchMonth } from "@/lib/server/chesscom";
 import { clientKey, rateLimit, tooMany } from "@/lib/server/rate-limit";
 import { isUsername } from "@/lib/server/validate";
 
-/** Preview one month so individual games can be picked before importing. */
+/**
+ * Preview one month so individual games can be picked before importing.
+ * Public like the player lookup; “imported” flags are only personal when signed in.
+ */
 export async function GET(req: Request) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "No session. Reload the page." }, { status: 401 });
   const limit = rateLimit(`chesscom:${clientKey(req)}`, 60, 60_000);
   if (!limit.ok) return tooMany(limit.retryAfter);
   const params = new URL(req.url).searchParams;
@@ -19,7 +20,8 @@ export async function GET(req: Request) {
   if (!isUsername(username) || !/^\d{4}\/\d{2}$/.test(month)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const list = await fetchMonth(username, month);
-    const saved = list.length
+    const user = await getCurrentUser().catch(() => null);
+    const saved = user && list.length
       ? await db.select({ id: games.externalId }).from(games).where(and(eq(games.userId, user.id), inArray(games.externalId, list.map((g) => g.url))))
       : [];
     const have = new Set(saved.map((s) => s.id));
@@ -44,6 +46,9 @@ export async function GET(req: Request) {
         .reverse(),
     });
   } catch (e) {
+    if (e instanceof ChessComError && e.status === 404) {
+      return NextResponse.json({ error: `No public Chess.com archive for “${username}” in ${month}. The profile may be private or have no games that month.` }, { status: 404 });
+    }
     return errorResponse(e);
   }
 }

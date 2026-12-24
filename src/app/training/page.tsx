@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
 import MistakeDrill from "@/components/MistakeDrill";
 import { BarChart } from "@/components/charts";
-import { Empty, ErrorState, PageTitle, Progress, Skeleton } from "@/components/ui";
+import { AuthPrompt, Empty, ErrorState, PageTitle, Progress, Skeleton } from "@/components/ui";
 import { useProgress } from "@/components/useProgress";
 import { detectWeaknesses } from "@/lib/chess/weaknesses";
 import { drillsFromGames, type DrillItem } from "@/lib/training/drills";
@@ -36,6 +36,15 @@ export default function TrainingPage() {
   const plan = dailyPlan(logs, user?.dailyMinutes ?? 30, weaknesses[0]);
   const days = lastSevenDays(logs);
   const activeDays = days.filter((d) => d.value > 0).length;
+
+  if (!user || user.isAnonymous) {
+    return (
+      <div className="space-y-4">
+        <PageTitle title="Personalized training" sub="Built from the mistakes in your own reviewed games." />
+        <AuthPrompt>Your training plan, drills and progress are personal — they come from your analysed games and are saved to your account. Import your games first, then your plan builds itself.</AuthPrompt>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

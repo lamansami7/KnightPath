@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
-import { Chips, Empty, PageTitle } from "@/components/ui";
+import { AuthPrompt, Chips, Empty, PageTitle } from "@/components/ui";
 import { deleteJson, patchJson } from "@/lib/api-client";
 import { reviewGame } from "@/lib/chess/review";
 import { opponentOf, opponentRating, userResult, type GameRow } from "@/lib/types";
@@ -13,7 +13,7 @@ const INITIAL = { time: "", result: "", color: "", status: "", q: "", from: "", 
 
 export default function GamesPage() {
   const { games, loading, error, reload } = useGames();
-  const { bump, syncing, syncNote } = useAccount();
+  const { bump, syncing, syncNote, user } = useAccount();
   const [f, setF] = useState(INITIAL);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [job, setJob] = useState("");
@@ -86,6 +86,15 @@ export default function GamesPage() {
 
   const chosen = games.filter((g) => selected.has(g.id));
   const pending = list.filter((g) => !g.analyzed);
+
+  if (!user || user.isAnonymous) {
+    return (
+      <div className="space-y-4">
+        <PageTitle title="My Games" />
+        <AuthPrompt>Your imported games are stored under your own account — never shared with anyone else. Create a free account (or log in), then import from Chess.com, Lichess or a PGN file.</AuthPrompt>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

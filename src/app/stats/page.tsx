@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
-import { Chips, ClassIcon, CountUp, Empty, PageTitle, Progress } from "@/components/ui";
+import { AuthPrompt, Chips, ClassIcon, CountUp, Empty, PageTitle, Progress } from "@/components/ui";
 import { BarChart, Donut, LineChart } from "@/components/charts";
 import { useProgress } from "@/components/useProgress";
 import { THEMES } from "@/lib/chess/puzzles";
@@ -56,7 +56,7 @@ function Bar({ label, games }: { label: string; games: GameRow[] }) {
 }
 
 export default function StatsPage() {
-  const { ratings } = useAccount();
+  const { ratings, user } = useAccount();
   const { games, loading } = useGames(true);
   const [days, setDays] = useState(0);
   const progress = useProgress();
@@ -84,6 +84,14 @@ export default function StatsPage() {
     };
   }, [current, progress.attempts]);
 
+  if (!user || user.isAnonymous) {
+    return (
+      <div className="space-y-4">
+        <PageTitle title="Statistics" sub="Calculated from your imported games." />
+        <AuthPrompt>Statistics come from your own imported and reviewed games. Create a free account and import your Chess.com games to see them here.</AuthPrompt>
+      </div>
+    );
+  }
   if (loading) return <p className="text-muted">Loading…</p>;
   if (!games.length) return <Empty icon="📈" title="No statistics yet" href="/connect" action="Import games" />;
 

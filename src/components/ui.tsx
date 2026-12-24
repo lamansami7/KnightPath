@@ -161,6 +161,25 @@ export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; ta
   );
 }
 
+/** Shown instead of personal data when a visitor has no KnightPath account yet. */
+export function AuthPrompt({ title = "Sign in to continue", children }: { title?: string; children?: ReactNode }) {
+  const next = typeof window !== "undefined" ? encodeURIComponent(window.location.pathname + window.location.search) : "";
+  const suffix = next ? `?next=${next}` : "";
+  return (
+    <div className="panel p-8 text-center max-w-lg mx-auto" role="status">
+      <p className="text-4xl" aria-hidden="true">🔒</p>
+      <h2 className="text-xl font-extrabold mt-3">{title}</h2>
+      <p className="text-muted text-sm mt-1 max-w-md mx-auto">
+        {children ?? "Your games, analysis and training are saved to your own account. Create a free account to save progress — visitors can always browse lessons, tactics and the analysis board without signing in."}
+      </p>
+      <div className="flex flex-wrap justify-center gap-2 mt-5">
+        <Link href={`/auth/signup${suffix}`} className="btn btn-gold">Create free account</Link>
+        <Link href={`/auth/login${suffix}`} className="btn btn-gray">Log in</Link>
+      </div>
+    </div>
+  );
+}
+
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="panel p-6 text-center" role="alert">

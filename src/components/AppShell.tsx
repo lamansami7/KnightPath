@@ -28,9 +28,9 @@ function Logo({ mini }: { mini?: boolean }) {
   );
 }
 
-function Shell({ children }: { children: ReactNode }) {
+function AppLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { user, syncing } = useAccount();
+  const { user, syncing, logout } = useAccount();
   const prefs = usePrefs();
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
@@ -83,9 +83,18 @@ function Shell({ children }: { children: ReactNode }) {
           // eslint-disable-next-line @next/next/no-img-element
           <span className="w-7 h-7 rounded bg-white/90 p-0.5 shrink-0"><img src="/pieces/neo/bP.svg" alt="" /></span>
         )}
-        {!collapsed && <span className="truncate">{user?.chesscomUsername ?? user?.name ?? "Guest"}</span>}
+        {!collapsed && <span className="truncate">{user?.username ?? user?.name ?? "Account"}</span>}
         {syncing && !collapsed && <span className="ml-auto w-3 h-3 rounded-full border-2 border-[#d9b45a] border-t-transparent animate-spin" aria-label="Syncing" />}
       </Link>
+      <button
+        className="w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-bold text-[#8b94a9] hover:bg-white/5 hover:text-white"
+        title="Log out"
+        aria-label="Log out"
+        onClick={async () => { await logout(); location.replace("/"); }}
+      >
+        <span className="text-base leading-none" aria-hidden="true">⎋</span>
+        {!collapsed && <span>Log out</span>}
+      </button>
       <div className={`flex gap-1 pt-1 ${collapsed ? "flex-col items-center" : "justify-between"}`}>
         <button className="p-2 rounded hover:text-white hover:bg-white/5" onClick={() => setSearch(true)} aria-label="Search" title="Search (Ctrl+K)">{Icons.search(18)}</button>
         <Link href="/connect" className="p-2 rounded hover:text-white hover:bg-white/5" aria-label="Connect Chess.com" title="Connect Chess.com">{Icons.link(18)}</Link>
@@ -134,6 +143,110 @@ function Shell({ children }: { children: ReactNode }) {
       {search && <Search onClose={() => setSearch(false)} />}
     </div>
   );
+}
+
+const PUBLIC_LINKS: [string, string][] = [
+  ["How it works", "/#how"],
+  ["Features", "/#features"],
+  ["Tactics", "/tactics"],
+  ["Lessons", "/lessons"],
+  ["Play", "/play"],
+  ["Analysis", "/analysis"],
+];
+
+/** Visitor chrome: top navigation, no sidebar, nothing personal is shown. */
+function PublicLayout({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  const active = (href: string) => href !== "/" && (path === href || path.startsWith(`${href}/`));
+  return (
+    <div className="min-h-screen flex flex-col">
+      <header className="sticky top-0 z-40 border-b border-line bg-sidebar/95 backdrop-blur">
+        <div className="mx-auto max-w-[1500px] px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+          <Logo />
+          <nav className="hidden md:flex items-center gap-1 text-sm font-bold" aria-label="Public navigation">
+            {PUBLIC_LINKS.map(([label, href]) => (
+              <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={`rounded-lg px-3 py-2 ${active(href) ? "text-gold" : "text-[#aab3c7] hover:text-white"}`}>
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2">
+            <Link href="/auth/login" className="btn btn-gray !py-2 hidden sm:inline-flex">Log in</Link>
+            <Link href="/auth/signup" className="btn btn-gold !py-2">Sign up free</Link>
+            <button className="md:hidden p-2 text-white" onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open}>
+              {Icons.menu(22)}
+            </button>
+          </div>
+        </div>
+        {open && (
+          <nav className="md:hidden border-t border-white/10 px-3 py-2 space-y-1 page-enter" aria-label="Public navigation">
+            {PUBLIC_LINKS.map(([label, href]) => (
+              <Link key={href} href={href} onClick={() => setOpen(false)} className={`block rounded-lg px-3 py-2.5 text-sm font-bold ${active(href) ? "text-gold" : "text-[#aab3c7]"}`}>
+                {label}
+              </Link>
+            ))}
+            <div className="flex gap-2 pt-2 pb-1">
+              <Link href="/auth/login" onClick={() => setOpen(false)} className="btn btn-gray flex-1">Log in</Link>
+              <Link href="/auth/signup" onClick={() => setOpen(false)} className="btn btn-gold flex-1">Sign up free</Link>
+            </div>
+          </nav>
+        )}
+      </header>
+      <main className="flex-1 w-full mx-auto max-w-[1500px] px-2 py-3 sm:px-4 lg:py-5 min-w-0">{children}</main>
+      <footer className="border-t border-line bg-sidebar text-sm">
+        <div className="mx-auto max-w-[1500px] px-4 py-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <Logo />
+            <p className="text-[#8b94a9] mt-3 leading-relaxed">Your personal chess coach. Your path to mastery.</p>
+            <p className="text-[#8b94a9] mt-2 text-xs leading-relaxed">
+              KnightPath is a free, independent training platform and is not affiliated with Chess.com. Analysis by Stockfish
+              (GPLv3); puzzles from the Lichess database (CC0).
+            </p>
+          </div>
+          {(
+            [
+              ["Train", [["Tactics", "/tactics"], ["Puzzle Rush", "/rush"], ["Openings", "/openings"], ["Endgames", "/endgames"], ["Lessons", "/lessons"]]],
+              ["Analyze", [["Analysis board", "/analysis"], ["Connect Chess.com", "/connect"], ["Game Review", "/review"], ["Statistics", "/stats"]]],
+              ["Account", [["Create account", "/auth/signup"], ["Log in", "/auth/login"], ["Play a bot", "/play"], ["Online game", "/play?tab=online"]]],
+            ] as [string, [string, string][]][]
+          ).map(([title, links]) => (
+            <nav key={title} aria-label={title}>
+              <p className="font-black text-white mb-2">{title}</p>
+              <ul className="space-y-1.5">
+                {links.map(([label, href]) => (
+                  <li key={href}>
+                    <Link href={href} className="text-[#8b94a9] hover:text-gold">{label}</Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
+        </div>
+        <p className="border-t border-white/10 py-3 text-center text-xs text-[#6b7590]">© KnightPath — understand your chess, improve every game.</p>
+      </footer>
+    </div>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  const { user, ready } = useAccount();
+  useEffect(() => applyPrefs(readPrefs()), []);
+  if (!ready) {
+    return (
+      <div className="min-h-screen" aria-busy="true" aria-label="Loading KnightPath">
+        <div className="h-14 bg-sidebar flex items-center px-4"><Logo /></div>
+        <div className="max-w-3xl mx-auto p-6 space-y-3">
+          <div className="h-40 rounded-xl bg-panel2 animate-pulse" />
+          <div className="h-6 rounded bg-panel2 animate-pulse w-2/3" />
+          <div className="h-6 rounded bg-panel2 animate-pulse w-1/2" />
+        </div>
+      </div>
+    );
+  }
+  // Signed-in members get the workspace; everyone else sees the public site.
+  if (user && !user.isAnonymous) return <AppLayout>{children}</AppLayout>;
+  return <PublicLayout>{children}</PublicLayout>;
 }
 
 export default function AppShell({ children }: { children: ReactNode }) {

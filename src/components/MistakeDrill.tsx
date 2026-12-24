@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Chess } from "chess.js";
 import Board from "./Board";
 import { BoardLayout } from "./ui";
-import { postJson } from "@/lib/api-client";
+import { saveProgress } from "@/lib/api-client";
 import { analyzePosition, winChance, type Eval } from "@/lib/chess/engine";
 import { play } from "@/lib/sound";
 import type { DrillItem } from "@/lib/training/drills";
@@ -19,7 +19,7 @@ export default function MistakeDrill({ items, streaks, onResult }: { items: Dril
   const reset = (next: number) => { setN(next); setFen(null); setStatus("solve"); setFailed(false); };
   /** A clean first-try solve lengthens the interval; any failure restarts it. */
   const record = (success: boolean) =>
-    postJson("/api/progress", { kind: "review", itemId: item.key, completed: success, score: success ? (streaks[item.key] ?? 0) + 1 : 0, logTraining: success }).then(onResult).catch(() => {});
+    saveProgress({ kind: "review", itemId: item.key, completed: success, score: success ? (streaks[item.key] ?? 0) + 1 : 0, logTraining: success }).then(() => onResult());
 
   const solved = () => {
     setStatus("solved");

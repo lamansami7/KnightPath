@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
-import { useAccount, useGames } from "@/components/account";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useAccount, useGames, type Ratings } from "@/components/account";
+import Landing from "@/components/Landing";
+import { getJson } from "@/lib/api-client";
 import Board from "@/components/Board";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
 import { BarChart, Donut, LineChart } from "@/components/charts";
@@ -34,8 +36,28 @@ function Section({ title, action, children, className = "" }: { title: string; a
 
 const QUICK: [string, string, IconName][] = [["Play a bot", "/play", "play"], ["Puzzle Rush", "/rush", "puzzle"], ["Openings", "/openings", "openings"], ["Endgames", "/endgames", "endgames"], ["Lessons", "/lessons", "learn"], ["Analysis", "/analysis", "position"]];
 
-export default function Dashboard() {
-  const { user, ratings, syncing, syncNote, syncError, sync } = useAccount();
+/** Visitors see the public landing page; signed-in members see their dashboard. */
+export default function HomePage() {
+  const { user } = useAccount();
+  if (!user || user.isAnonymous) return <Landing />;
+  return <Dashboard />;
+}
+
+function Dashboard() {
+  const { user, ratings, setRatings, syncing, syncNote, syncError, sync } = useAccount();
+
+  // Ratings are public Chess.com stats for the signed-in user's own connected
+  // name — fetched fresh, never cached across accounts in this browser.
+  useEffect(() => {
+    const name = user?.chesscomUsername;
+    if (!name || ratings) return;
+    let live = true;
+    getJson<{ ratings: Ratings | null }>(`/api/chesscom/player?username=${encodeURIComponent(name)}`)
+      .then((r) => live && r.ratings && setRatings(r.ratings))
+      .catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.chesscomUsername]);
   const { games, loading } = useGames(true);
   const { progress, logs } = useProgress();
   const [picked, setPicked] = useState<TimeClass | null>(null);
@@ -77,7 +99,7 @@ export default function Dashboard() {
         )}
         <div className="flex-1 min-w-52">
           <p className="text-xs font-bold uppercase tracking-widest text-gold">Your personal chess coach. Your path to mastery.</p>
-          <h1 className="text-2xl font-black">Welcome back{user?.chesscomUsername ? `, ${user.chesscomUsername}` : ""}</h1>
+          <h1 className="text-2xl font-black">Welcome back{user?.username ?? user?.name ? `, ${user.username ?? user.name}` : ""}</h1>
           <p className="flex items-center gap-2 text-sm text-muted">
             <span className={`w-2 h-2 rounded-full ${syncError ? "bg-danger" : user?.chesscomUsername ? "bg-green" : "bg-muted"}`} />
             {syncError ? <span className="text-danger">{syncError}</span> : syncing ? syncNote : user?.chesscomUsername ? `Chess.com connected${user.lastSyncAt ? ` · synced ${timeAgo(user.lastSyncAt)}` : ""}` : "Chess.com not connected"}

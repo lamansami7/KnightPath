@@ -160,6 +160,9 @@ function judge(fen: string, san: string, ply: number, pos: Analysis, next: Analy
   const secondWin = pos.lines[1] ? mine(pos.lines[1].eval) : null;
   const recapture = !!move.captured && !!previous?.san.includes("x") && previous.uci.slice(2, 4) === move.to;
 
+  // Grades key off `loss`: win-chance percentage points given away vs. the
+  // engine's best move (0 for the best move itself). See the in-app
+  // "How moves are graded" note, which mirrors these thresholds exactly.
   let cls: Classification;
   if (legal === 1) cls = "forced";
   else if (sacrificed && loss <= 2 && winAfter >= 45 && (secondWin == null || secondWin < 97)) cls = "brilliant";

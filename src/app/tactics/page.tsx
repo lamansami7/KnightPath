@@ -7,7 +7,7 @@ import { Chess } from "chess.js";
 import Board, { Piece, type Arrow } from "@/components/Board";
 import { BoardLayout, Chips, CountUp } from "@/components/ui";
 import { useGames } from "@/components/account";
-import { getJson, postJson } from "@/lib/api-client";
+import { getJson, saveProgress } from "@/lib/api-client";
 import { PUZZLES, THEMES, type Puzzle } from "@/lib/chess/puzzles";
 import { detectWeaknesses } from "@/lib/chess/weaknesses";
 import { explainSolution } from "@/lib/chess/explain";
@@ -102,7 +102,7 @@ function Trainer() {
     localStorage.setItem("kp-puzzle-rating", String(next));
     setStreak(solved ? streak + 1 : 0);
     setHistory((h) => [{ puzzleId: puzzle.id, solved }, ...h]);
-    postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch(() => {});
+    saveProgress({ kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved });
   };
 
   const onMove = (from: string, to: string, promotion?: string) => {

@@ -398,6 +398,16 @@ export default function ReviewPage() {
     <>
       {header}
       {error && <p className="panel p-3 text-sm text-danger">{error} <button className="underline font-bold" onClick={() => run(game, speed)}>Try again</button></p>}
+      <details className="panel p-3 text-xs text-muted">
+        <summary className="font-bold text-sm text-ink cursor-pointer">How moves are graded</summary>
+        <p className="mt-1.5 leading-relaxed">
+          Stockfish evaluates every position. Each move loses some winning chances (100% = winning, 0% = lost):
+          under 2 points is <b className="text-ink">Excellent</b>, under 5 is <b className="text-ink">Good</b>, under 10 an{" "}
+          <b className="text-ink">Inaccuracy</b>, 10–20 a <b className="text-ink">Mistake</b>, and 20+ a <b className="text-ink">Blunder</b>.
+          Playing the engine&apos;s top move is <b className="text-ink">Best</b>; known opening moves are <b className="text-ink">Book</b>.
+          Accuracy summarises those losses — it&apos;s KnightPath&apos;s estimate from your engine settings, not Chess.com&apos;s score.
+        </p>
+      </details>
 
       {line ? (
         <div className="panel p-4 pop">
