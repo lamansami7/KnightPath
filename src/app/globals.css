@@ -70,19 +70,19 @@ button, a, select, label { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 @layer components {
-  .panel { @apply bg-panel rounded-xl border border-line; box-shadow: 0 2px 6px rgba(0,0,0,.14); }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold cursor-pointer select-none disabled:opacity-40 disabled:cursor-default; transition: transform .08s, filter .15s, background-color .15s, border-color .15s; }
-  .btn:enabled:active, a.btn:active { transform: translateY(1px); }
+  .panel { @apply bg-panel rounded-xl border border-line; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-bold cursor-pointer select-none disabled:opacity-40 disabled:cursor-default; transition: transform .08s, filter .15s, background-color .15s; }
+  .btn:enabled:active, a.btn:active { transform: translateY(2px); }
   /* Flat gold, no gradient/glow: one restrained accent, used consistently. */
   .btn-gold { color: #17120a; background: var(--gold); box-shadow: inset 0 -2px 0 rgba(0,0,0,.22); }
-  .btn-gold:enabled:hover, a.btn-gold:hover { filter: brightness(1.07); }
-  .btn-gray { @apply bg-panel3 text-ink border border-white/5; box-shadow: inset 0 -2px 0 rgba(0,0,0,.2); }
-  .btn-gray:enabled:hover, a.btn-gray:hover { filter: brightness(1.12); }
-  .btn-lg { @apply py-3.5 text-lg; }
-  .chip { @apply rounded-md bg-panel2 px-3 py-1.5 text-sm font-bold text-muted cursor-pointer hover:text-ink hover:bg-panel3 border border-line transition-colors; }
+  .btn-gold:enabled:hover, a.btn-gold:hover { filter: brightness(1.08); }
+  .btn-gray { @apply bg-panel3 text-ink; box-shadow: inset 0 -3px 0 rgba(0,0,0,.22); }
+  .btn-gray:enabled:hover, a.btn-gray:hover { filter: brightness(1.14); }
+  .btn-lg { @apply py-4 text-[22px]; }
+  .chip { @apply rounded-md bg-panel2 px-3 py-1.5 text-sm font-bold text-muted cursor-pointer hover:text-ink border-2 border-transparent transition-colors; }
   .chip-on { @apply border-gold text-ink bg-panel3; }
-  .input { @apply w-full rounded-lg bg-panel2 border border-line px-3 py-2.5 text-sm outline-none transition-colors focus:border-gold; }
-  .card { @apply bg-panel rounded-xl border border-line transition duration-200 hover:-translate-y-0.5 hover:border-gold/40 hover:bg-panel2 hover:shadow-[0_8px_22px_rgba(0,0,0,.28)]; }
+  .input { @apply w-full rounded-md bg-panel2 border border-line px-3 py-2.5 text-sm outline-none focus:border-gold; }
+  .card { @apply bg-panel rounded-xl border border-line transition duration-200 hover:-translate-y-0.5 hover:bg-panel2 hover:shadow-[0_8px_22px_rgba(0,0,0,.3)]; }
 }
 
 /* Never force a minimum width: on narrow phones the board must shrink to

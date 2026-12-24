@@ -15,7 +15,7 @@ interface Result { found: number; imported: number; duplicates: number }
 const CLASSES = ["rapid", "blitz", "bullet", "daily"] as const;
 
 export default function ChessComImport({ username, onUsername }: { username: string; onUsername: (v: string) => void }) {
-  const { bump, refresh, sync, syncError, user } = useAccount();
+  const { bump, refresh, sync, user } = useAccount();
   const router = useRouter();
   const toast = useToast();
   const signedIn = !!user && !user.isAnonymous;
@@ -37,7 +37,6 @@ export default function ChessComImport({ username, onUsername }: { username: str
   const [progress, setProgress] = useState<{ done: number; total: number; imported: number } | null>(null);
   const [error, setError] = useState("");
   const [failed, setFailed] = useState<string[]>([]);
-  const [brokenAvatar, setBrokenAvatar] = useState(false);
 
   const toggle = (set: Set<string>, value: string) => {
     const next = new Set(set);
@@ -54,7 +53,6 @@ export default function ChessComImport({ username, onUsername }: { username: str
     setBusy("lookup");
     try {
       const p = await getJson<Player>(`/api/chesscom/player?username=${encodeURIComponent(username.trim())}`);
-      setBrokenAvatar(false);
       setPlayer(p);
       setMonths(new Set(p.months.slice(0, 1)));
     } catch (e) {
@@ -122,9 +120,9 @@ export default function ChessComImport({ username, onUsername }: { username: str
           Previewing is free and needs no account. To <b className="text-ink">save</b> imported games (and analyse them later), you&apos;ll create a free KnightPath account when you import — your Chess.com username above is just the public profile to read.
         </p>
       )}
-      {(error || syncError) && (
+      {error && (
         <p className="text-sm text-danger" role="alert">
-          {error || syncError}
+          {error}
           {failed.length > 0 && <button className="ml-2 underline font-bold" onClick={() => importMonths(failed)}>Retry</button>}
         </p>
       )}
@@ -132,34 +130,15 @@ export default function ChessComImport({ username, onUsername }: { username: str
       {player && (
         <div className="space-y-4 page-enter">
           <div className="flex items-center gap-3">
-            {player.avatar && !brokenAvatar ? (
+            {player.avatar && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={player.avatar} alt="" className="w-14 h-14 rounded-lg object-cover" onError={() => setBrokenAvatar(true)} />
-            ) : (
-              <span className="w-14 h-14 rounded-lg bg-panel3 flex items-center justify-center text-xl font-black">{player.username.slice(0, 1).toUpperCase()}</span>
+              <img src={player.avatar} alt="" className="w-14 h-14 rounded-lg" />
             )}
-            <div className="flex-1 min-w-0">
-              <p className="font-extrabold text-lg truncate">{player.username}</p>
-              <p className="text-sm text-muted truncate">{player.name ? `${player.name} · ` : ""}{player.months.length} month{player.months.length === 1 ? "" : "s"} of games</p>
+            <div className="flex-1">
+              <p className="font-extrabold text-lg">{player.username}</p>
+              <p className="text-sm text-muted">{player.name ? `${player.name} · ` : ""}{player.months.length} month{player.months.length === 1 ? "" : "s"} of games</p>
             </div>
-            <button
-              className="btn btn-gray whitespace-nowrap"
-              disabled={!!busy}
-              onClick={async () => {
-                if (!signedIn) return requireAccount();
-                setBusy("sync-all");
-                setError("");
-                try {
-                  const res = await sync(player.username, 0);
-                  if (res) toast(res.imported ? `Imported ${res.imported} new game${res.imported === 1 ? "" : "s"}.` : "Games are up to date.");
-                  else setError(syncError || "Import failed. Check your connection and try again.");
-                } finally {
-                  setBusy("");
-                }
-              }}
-            >
-              {busy === "sync-all" ? "Importing…" : signedIn ? "Import everything" : "Import everything — free account needed"}
-            </button>
+            <button className="btn btn-gray" disabled={!!busy} onClick={async () => { if (!signedIn) return requireAccount(); if (await sync(player.username, 0)) toast("All games imported."); }}>{signedIn ? "Import everything" : "Import everything — free account needed"}</button>
           </div>
 
           <div>

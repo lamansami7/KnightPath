@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { AccountProvider, useAccount } from "./account";
 import { Icons, type IconName } from "./icons";
 import Search from "./Search";
@@ -30,13 +30,11 @@ function Logo({ mini }: { mini?: boolean }) {
 
 function AppLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const router = useRouter();
   const { user, syncing, logout } = useAccount();
   const prefs = usePrefs();
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
   const [wasAt, setWasAt] = useState(path);
-  const [brokenAvatar, setBrokenAvatar] = useState(false);
   const mini = prefs.sidebar === "mini";
 
   // Close the drawer whenever the route changes.
@@ -45,6 +43,7 @@ function AppLayout({ children }: { children: ReactNode }) {
     setDrawer(false);
   }
 
+  useEffect(() => applyPrefs(readPrefs()), []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -76,32 +75,32 @@ function AppLayout({ children }: { children: ReactNode }) {
 
   const footer = (collapsed: boolean) => (
     <div className="border-t border-white/10 p-2 text-[#8b94a9]">
-      <Link href="/profile" className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-bold text-[#d5dae6] hover:bg-white/5 transition-colors ${collapsed ? "justify-center" : ""}`} title={collapsed ? (user?.username ?? user?.name ?? "Account") : undefined}>
-        {user?.avatar && !brokenAvatar ? (
+      <Link href="/profile" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-bold text-[#d5dae6] hover:bg-white/5">
+        {user?.avatar ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={user.avatar} alt="" className="w-7 h-7 rounded shrink-0 object-cover" onError={() => setBrokenAvatar(true)} />
+          <img src={user.avatar} alt="" className="w-7 h-7 rounded shrink-0" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <span className="w-7 h-7 rounded bg-panel3 flex items-center justify-center shrink-0 p-0.5"><img src="/pieces/neo/bP.svg" alt="" /></span>
+          <span className="w-7 h-7 rounded bg-white/90 p-0.5 shrink-0"><img src="/pieces/neo/bP.svg" alt="" /></span>
         )}
         {!collapsed && <span className="truncate">{user?.username ?? user?.name ?? "Account"}</span>}
         {syncing && !collapsed && <span className="ml-auto w-3 h-3 rounded-full border-2 border-[#d9b45a] border-t-transparent animate-spin" aria-label="Syncing" />}
       </Link>
       <button
-        className={`w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-bold text-[#8b94a9] hover:bg-white/5 hover:text-white transition-colors ${collapsed ? "justify-center" : ""}`}
+        className="w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-bold text-[#8b94a9] hover:bg-white/5 hover:text-white"
         title="Log out"
         aria-label="Log out"
-        onClick={async () => { await logout(); router.push("/"); }}
+        onClick={async () => { await logout(); location.replace("/"); }}
       >
-        {Icons.logout(18)}
+        <span className="text-base leading-none" aria-hidden="true">⎋</span>
         {!collapsed && <span>Log out</span>}
       </button>
       <div className={`flex gap-1 pt-1 ${collapsed ? "flex-col items-center" : "justify-between"}`}>
-        <button className="p-2 rounded-lg hover:text-white hover:bg-white/5 transition-colors" onClick={() => setSearch(true)} aria-label="Search" title="Search (Ctrl+K)">{Icons.search(18)}</button>
-        <Link href="/connect" className="p-2 rounded-lg hover:text-white hover:bg-white/5 transition-colors" aria-label="Connect Chess.com" title="Connect Chess.com">{Icons.link(18)}</Link>
-        <button className="p-2 rounded-lg hover:text-white hover:bg-white/5 transition-colors" aria-label="Toggle sound" title={prefs.sound ? "Mute sound" : "Enable sound"} onClick={() => savePrefs({ sound: !prefs.sound })}>{prefs.sound ? Icons.sound(18) : Icons.mute(18)}</button>
-        <button className="p-2 rounded-lg hover:text-white hover:bg-white/5 transition-colors" aria-label="Toggle light or dark" title="Toggle theme" onClick={() => savePrefs({ theme: prefs.theme === "light" ? "navy" : "light" })}>{Icons.moon(18)}</button>
-        <button className="hidden lg:block p-2 rounded-lg hover:text-white hover:bg-white/5 transition-colors" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => savePrefs({ sidebar: collapsed ? "open" : "mini" })}>
+        <button className="p-2 rounded hover:text-white hover:bg-white/5" onClick={() => setSearch(true)} aria-label="Search" title="Search (Ctrl+K)">{Icons.search(18)}</button>
+        <Link href="/connect" className="p-2 rounded hover:text-white hover:bg-white/5" aria-label="Connect Chess.com" title="Connect Chess.com">{Icons.link(18)}</Link>
+        <button className="p-2 rounded hover:text-white hover:bg-white/5" aria-label="Toggle sound" onClick={() => savePrefs({ sound: !prefs.sound })}>{prefs.sound ? Icons.sound(18) : Icons.mute(18)}</button>
+        <button className="p-2 rounded hover:text-white hover:bg-white/5" aria-label="Toggle light or dark" onClick={() => savePrefs({ theme: prefs.theme === "light" ? "navy" : "light" })}>{Icons.moon(18)}</button>
+        <button className="hidden lg:block p-2 rounded hover:text-white hover:bg-white/5" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => savePrefs({ sidebar: collapsed ? "open" : "mini" })}>
           <span className={`block transition-transform ${collapsed ? "rotate-180" : ""}`}>{Icons.collapse(18)}</span>
         </button>
       </div>
@@ -127,19 +126,19 @@ function AppLayout({ children }: { children: ReactNode }) {
           </aside>
         </div>
       )}
-      <aside className={`hidden lg:flex sticky top-0 h-screen shrink-0 flex-col bg-sidebar border-r border-line transition-[width] duration-200 ${mini ? "w-[68px]" : "w-56"}`}>
-        <div className={`py-3.5 ${mini ? "flex justify-center" : "px-4"}`}><Logo mini={mini} /></div>
+      <aside className={`hidden lg:flex sticky top-0 h-screen shrink-0 flex-col bg-sidebar transition-[width] duration-200 ${mini ? "w-[68px]" : "w-56"}`}>
+        <div className={`py-3 ${mini ? "flex justify-center" : "px-4"}`}><Logo mini={mini} /></div>
         {nav(mini)}
         {footer(mini)}
       </aside>
-      <main className="flex-1 min-w-0 px-2.5 py-2.5 pb-20 sm:px-5 lg:py-4 lg:pb-4">
+      <main className="flex-1 min-w-0 px-2 py-2 pb-20 sm:px-4 lg:py-3 lg:pb-3">
         <div className="mx-auto max-w-[1500px]">{children}</div>
       </main>
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 bg-sidebar/95 backdrop-blur border-t border-white/10" aria-label="Quick navigation">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 bg-sidebar border-t border-white/10" aria-label="Quick navigation">
         {MOBILE.map(([label, href, icon]) => (
-          <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-bold transition-colors ${active(href) ? "text-[#ecd08a]" : "text-[#8b94a9]"}`}>{Icons[icon](20)}{label}</Link>
+          <Link key={href} href={href} className={`flex flex-col items-center gap-0.5 py-1.5 text-[11px] font-bold ${active(href) ? "text-[#ecd08a]" : "text-[#8b94a9]"}`}>{Icons[icon](21)}{label}</Link>
         ))}
-        <button onClick={() => setDrawer(true)} className="flex flex-col items-center gap-0.5 py-2 text-[11px] font-bold text-[#8b94a9]" aria-label="Open full navigation">{Icons.menu(20)}More</button>
+        <button onClick={() => setDrawer(true)} className="flex flex-col items-center gap-0.5 py-1.5 text-[11px] font-bold text-[#8b94a9]">{Icons.menu(21)}More</button>
       </nav>
       {search && <Search onClose={() => setSearch(false)} />}
     </div>

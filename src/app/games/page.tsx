@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
-import { AuthPrompt, Chips, Empty, PageTitle, Progress } from "@/components/ui";
+import { AuthPrompt, Chips, Empty, PageTitle } from "@/components/ui";
 import { deleteJson, patchJson } from "@/lib/api-client";
 import { reviewGame } from "@/lib/chess/review";
 import { opponentOf, opponentRating, userResult, type GameRow } from "@/lib/types";
@@ -17,12 +17,9 @@ export default function GamesPage() {
   const [f, setF] = useState(INITIAL);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [job, setJob] = useState("");
-  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; gameIndex: number; gameTotal: number; pct: number } | null>(null);
-  const [failedGames, setFailedGames] = useState<GameRow[]>([]);
   const [shown, setShown] = useState(50);
   const abort = useRef<AbortController | null>(null);
   const [running, setRunning] = useState(false);
-  useEffect(() => () => abort.current?.abort(), []);
   const set = (patch: Partial<typeof INITIAL>) => { setF({ ...f, ...patch }); setShown(50); setSelected(new Set()); };
 
   const list = useMemo(() => {
@@ -55,45 +52,29 @@ export default function GamesPage() {
     const controller = new AbortController();
     abort.current = controller;
     setRunning(true);
-    setFailedGames([]);
     let doneCount = 0;
-    const failed: GameRow[] = [];
+    let failedCount = 0;
     try {
       for (let i = 0; i < targets.length; i++) {
         if (controller.signal.aborted) break;
-        setBatchProgress({ done: doneCount, total: targets.length, gameIndex: i + 1, gameTotal: targets.length, pct: 0 });
         try {
           const review = await reviewGame(targets[i].pgn, {
             depth: 12,
             movetime: 400,
             signal: controller.signal,
-            onProgress: (d, t) => {
-              const pct = t > 0 ? Math.round((d / t) * 100) : 0;
-              setBatchProgress({ done: doneCount, total: targets.length, gameIndex: i + 1, gameTotal: targets.length, pct });
-              setJob(`Game ${i + 1} of ${targets.length} · ${pct}%`);
-            },
+            onProgress: (d, t) => setJob(`Game ${i + 1} of ${targets.length} · ${Math.round((d / t) * 100)}%`),
           });
           await patchJson(`/api/games/${targets[i].id}`, { analysis: review, accuracyWhite: review.accuracyWhite, accuracyBlack: review.accuracyBlack });
           doneCount++;
         } catch (e) {
           if (controller.signal.aborted) break;
           // One bad game must not abandon the rest of the batch.
-          failed.push(targets[i]);
+          failedCount++;
           setJob(`Game ${i + 1} of ${targets.length} failed (${e instanceof Error ? e.message : "unknown error"}) — continuing…`);
         }
       }
-      setFailedGames(failed);
       if (doneCount > 0) await reload();
-      setBatchProgress(null);
-      setJob(
-        controller.signal.aborted
-          ? `Stopped after ${doneCount} of ${targets.length} game${targets.length === 1 ? "" : "s"}.`
-          : failed.length
-            ? `Reviewed ${doneCount} of ${targets.length}. ${failed.length} failed.`
-            : targets.length
-              ? `${doneCount} game${doneCount === 1 ? "" : "s"} reviewed.`
-              : "",
-      );
+      setJob(controller.signal.aborted ? "" : failedCount ? `Finished with ${failedCount} failure${failedCount > 1 ? "s" : ""} out of ${targets.length}.` : targets.length ? `${doneCount} game${doneCount === 1 ? "" : "s"} reviewed.` : "");
     } finally {
       abort.current = null;
       setRunning(false);
@@ -171,21 +152,9 @@ export default function GamesPage() {
             {games.length > 0 && <a download className="btn btn-gray text-sm" href="/api/games/export">Export all</a>}
           </>
         )}
-        {job && <span className={`text-sm font-bold ${failedGames.length ? "text-danger" : "text-gold"}`}>{job}</span>}
+        {job && <span className="text-sm font-bold text-gold">{job}</span>}
         {running && <button className="text-sm text-muted underline" onClick={() => abort.current?.abort()}>Stop</button>}
-        {!running && failedGames.length > 0 && (
-          <button className="btn btn-gray !py-1.5 text-xs" onClick={() => analyze(failedGames)}>Retry failed ({failedGames.length})</button>
-        )}
       </div>
-      {batchProgress && (
-        <div className="panel p-3 space-y-1.5" role="status">
-          <div className="flex justify-between text-xs font-bold">
-            <span>Analyzing game {batchProgress.gameIndex} of {batchProgress.gameTotal}</span>
-            <span className="tabular-nums text-gold">{batchProgress.pct}%</span>
-          </div>
-          <Progress value={batchProgress.pct} max={100} label="Batch game review progress" />
-        </div>
-      )}
 
       {error && <p className="text-danger">{error}</p>}
       {loading || (syncing && !games.length) ? (

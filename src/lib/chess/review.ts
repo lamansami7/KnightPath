@@ -1,5 +1,5 @@
 import { Chess, type Square } from "chess.js";
-import { analyzePosition, disposeEngine, EngineError, reviewWorkers, winChance, type Analysis, type Eval } from "./engine";
+import { analyzePosition, disposeEngine, reviewWorkers, winChance, type Analysis, type Eval } from "./engine";
 import { lineToSan, replayPgn } from "./pgn";
 import { bookPlies } from "./openings";
 import { NAME, VALUE, bestCapture, createsPin, exchangeGain, forkTargets, passTurn } from "./tactics";
@@ -50,14 +50,8 @@ export interface Review {
   depth: number;
 }
 
-export function isReview(x: unknown, expectedMoves?: number): x is Review {
-  if (!x || typeof x !== "object") return false;
-  const r = x as Partial<Review>;
-  if (r.version !== 2 || !Array.isArray(r.moves) || r.moves.length === 0) return false;
-  if (expectedMoves !== undefined && r.moves.length !== expectedMoves) return false;
-  if (r.accuracyWhite !== undefined && !Number.isFinite(r.accuracyWhite)) return false;
-  if (r.accuracyBlack !== undefined && !Number.isFinite(r.accuracyBlack)) return false;
-  return true;
+export function isReview(x: unknown): x is Review {
+  return !!x && (x as Review).version === 2;
 }
 
 export function countClasses(review: Review, color: "w" | "b"): Record<Classification, number> {
@@ -275,7 +269,6 @@ export async function reviewGame(
     depth: number;
     movetime: number;
     onProgress?: (done: number, total: number, index: number, ev: Eval, analysis: Analysis) => void;
-    onStatus?: (message: string) => void;
     signal?: AbortSignal;
     /**
      * Positions already analysed by an earlier, interrupted run of this same
@@ -286,45 +279,34 @@ export async function reviewGame(
     resume?: (Analysis | undefined)[];
   },
 ): Promise<Review> {
-  if (opts.signal?.aborted) throw new Error("cancelled");
   const replay = replayPgn(pgn);
   if (!replay) throw new Error("This game has no readable moves. Check that the PGN is a complete, valid game.");
   const total = replay.fens.length;
-  const positions: (Analysis | undefined)[] = new Array(total);
+  const positions: Analysis[] = new Array(total);
   let next = 0;
   let done = 0;
   if (opts.resume) {
     for (let i = 0; i < Math.min(total, opts.resume.length); i++) {
-      const saved = opts.resume[i];
-      if (
-        saved &&
-        saved.eval &&
-        Number.isFinite(saved.eval.cp) &&
-        (saved.eval.mate === null || Number.isFinite(saved.eval.mate)) &&
-        Array.isArray(saved.lines) &&
-        Number.isFinite(saved.depth)
-      ) {
-        positions[i] = saved;
+      if (opts.resume[i]) {
+        positions[i] = opts.resume[i]!;
         done++;
       }
     }
     if (done) {
       const last = positions.findLastIndex((p) => p !== undefined);
-      if (last >= 0) opts.onProgress?.(done, total, last, positions[last]!.eval, positions[last]!);
+      opts.onProgress?.(done, total, last, positions[last].eval, positions[last]);
     }
   }
   // Each review gets its own engines so that cancelling one cannot disturb another.
   const run = `review-${++runs}`;
-  const count = Math.min(reviewWorkers(), Math.max(1, total - done));
-  const analyzeOne = async (fen: string, index: number, worker: number): Promise<Analysis> => {
+  const count = Math.min(reviewWorkers(), total);
+  const analyzeOne = async (fen: string, worker: number): Promise<Analysis> => {
     try {
       return await analyzePosition(fen, { depth: opts.depth, movetime: opts.movetime, multipv: 2, engine: `${run}:${worker}`, signal: opts.signal });
     } catch (e) {
-      if (opts.signal?.aborted || (e instanceof EngineError && e.code === "cancelled")) throw new Error("cancelled");
-      if (e instanceof EngineError && (e.code === "asset" || e.code === "unsupported")) throw e;
+      if (opts.signal?.aborted) throw e;
       // One bad position (a hung worker, a transient failure) must not throw
       // away the whole review: restart this worker once and try again.
-      opts.onStatus?.(`Retrying position ${index + 1} of ${total} after engine hiccup…`);
       disposeEngine(`${run}:${worker}`);
       return await analyzePosition(fen, { depth: opts.depth, movetime: opts.movetime, multipv: 2, engine: `${run}:${worker}`, signal: opts.signal });
     }
@@ -334,11 +316,9 @@ export async function reviewGame(
       if (opts.signal?.aborted) throw new Error("cancelled");
       const i = next++;
       if (positions[i] !== undefined) continue;
-      const result = await analyzeOne(replay.fens[i], i, worker);
+      positions[i] = await analyzeOne(replay.fens[i], worker);
       if (opts.signal?.aborted) throw new Error("cancelled");
-      positions[i] = result;
-      opts.onStatus?.("");
-      opts.onProgress?.(++done, total, i, result.eval, result);
+      opts.onProgress?.(++done, total, i, positions[i].eval, positions[i]);
     }
   };
   try {
@@ -346,17 +326,10 @@ export async function reviewGame(
   } finally {
     for (let w = 0; w < count; w++) disposeEngine(`${run}:${w}`);
   }
-  if (opts.signal?.aborted) throw new Error("cancelled");
-  // Strict completion gate: 100% only when every single eligible position has a real analysis.
-  const missing = positions.findIndex((p) => p === undefined);
-  if (missing !== -1) {
-    throw new Error(`Review stopped before completing position ${missing + 1} of ${total}. Resume to finish.`);
-  }
-  const complete = positions as Analysis[];
   const book = bookPlies(replay.moves.map((m) => m.san));
   const moves: ReviewMove[] = [];
   replay.moves.forEach((m, i) => {
-    moves.push(judge(replay.fens[i], m.san, i + 1, complete[i], complete[i + 1], moves[i - 1], i < book));
+    moves.push(judge(replay.fens[i], m.san, i + 1, positions[i], positions[i + 1], moves[i - 1], i < book));
   });
   return {
     version: 2,
