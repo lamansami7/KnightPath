@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
-import { AuthPrompt, Chips, Empty, PageTitle } from "@/components/ui";
+import { Chips, Empty, PageTitle } from "@/components/ui";
 import { deleteJson, patchJson } from "@/lib/api-client";
 import { reviewGame } from "@/lib/chess/review";
 import { opponentOf, opponentRating, userResult, type GameRow } from "@/lib/types";
@@ -13,7 +13,7 @@ const INITIAL = { time: "", result: "", color: "", status: "", q: "", from: "", 
 
 export default function GamesPage() {
   const { games, loading, error, reload } = useGames();
-  const { bump, syncing, syncNote, user } = useAccount();
+  const { bump, syncing, syncNote } = useAccount();
   const [f, setF] = useState(INITIAL);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [job, setJob] = useState("");
@@ -52,29 +52,20 @@ export default function GamesPage() {
     const controller = new AbortController();
     abort.current = controller;
     setRunning(true);
-    let doneCount = 0;
-    let failedCount = 0;
     try {
       for (let i = 0; i < targets.length; i++) {
-        if (controller.signal.aborted) break;
-        try {
-          const review = await reviewGame(targets[i].pgn, {
-            depth: 12,
-            movetime: 400,
-            signal: controller.signal,
-            onProgress: (d, t) => setJob(`Game ${i + 1} of ${targets.length} · ${Math.round((d / t) * 100)}%`),
-          });
-          await patchJson(`/api/games/${targets[i].id}`, { analysis: review, accuracyWhite: review.accuracyWhite, accuracyBlack: review.accuracyBlack });
-          doneCount++;
-        } catch (e) {
-          if (controller.signal.aborted) break;
-          // One bad game must not abandon the rest of the batch.
-          failedCount++;
-          setJob(`Game ${i + 1} of ${targets.length} failed (${e instanceof Error ? e.message : "unknown error"}) — continuing…`);
-        }
+        const review = await reviewGame(targets[i].pgn, {
+          depth: 12,
+          movetime: 400,
+          signal: controller.signal,
+          onProgress: (d, t) => setJob(`Game ${i + 1} of ${targets.length} · ${Math.round((d / t) * 100)}%`),
+        });
+        await patchJson(`/api/games/${targets[i].id}`, { analysis: review, accuracyWhite: review.accuracyWhite, accuracyBlack: review.accuracyBlack });
+        await reload();
       }
-      if (doneCount > 0) await reload();
-      setJob(controller.signal.aborted ? "" : failedCount ? `Finished with ${failedCount} failure${failedCount > 1 ? "s" : ""} out of ${targets.length}.` : targets.length ? `${doneCount} game${doneCount === 1 ? "" : "s"} reviewed.` : "");
+      setJob("");
+    } catch (e) {
+      setJob(controller.signal.aborted ? "" : e instanceof Error ? e.message : "Analysis failed");
     } finally {
       abort.current = null;
       setRunning(false);
@@ -95,15 +86,6 @@ export default function GamesPage() {
 
   const chosen = games.filter((g) => selected.has(g.id));
   const pending = list.filter((g) => !g.analyzed);
-
-  if (!user || user.isAnonymous) {
-    return (
-      <div className="space-y-4">
-        <PageTitle title="My Games" />
-        <AuthPrompt>Your imported games are stored under your own account — never shared with anyone else. Create a free account (or log in), then import from Chess.com, Lichess or a PGN file.</AuthPrompt>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-4">

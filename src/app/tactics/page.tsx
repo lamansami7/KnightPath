@@ -6,8 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import Board, { Piece, type Arrow } from "@/components/Board";
 import { BoardLayout, Chips, CountUp } from "@/components/ui";
-import { useAccount, useGames } from "@/components/account";
-import { getJson, saveProgress } from "@/lib/api-client";
+import { useGames } from "@/components/account";
+import { getJson, postJson } from "@/lib/api-client";
 import { PUZZLES, THEMES, type Puzzle } from "@/lib/chess/puzzles";
 import { detectWeaknesses } from "@/lib/chess/weaknesses";
 import { explainSolution } from "@/lib/chess/explain";
@@ -41,10 +41,6 @@ function Trainer() {
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const seen = useRef(new Set<string>());
   const { games } = useGames(true);
-  const { user } = useAccount();
-  // Puzzle rating is personal: scope the stored value per account so a
-  // shared Chromebook cannot leak one student's rating to the next.
-  const ratingKey = user && !user.isAnonymous ? `kp-puzzle-rating:${user.id}` : "kp-puzzle-rating:guest";
   const forYou = useMemo(() => [...new Set(detectWeaknesses(games).flatMap((w) => w.themes))], [games]);
   const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
 
@@ -53,12 +49,12 @@ function Trainer() {
       setHistory(r.attempts);
       r.attempts.forEach((a) => a.solved && seen.current.add(a.puzzleId));
     }).catch(() => {});
-    queueMicrotask(() => setRating(Number(localStorage.getItem(ratingKey)) || 800));
-  }, [ratingKey]);
+    queueMicrotask(() => setRating(Number(localStorage.getItem("kp-puzzle-rating")) || 800));
+  }, []);
 
   const load = useCallback(
     (target?: number) => {
-      const goal = (target ?? (Number(localStorage.getItem(ratingKey)) || 800)) + level;
+      const goal = (target ?? (Number(localStorage.getItem("kp-puzzle-rating")) || 800)) + level;
       const pool = PUZZLES.filter((p) => theme === "all" || (theme === "foryou" ? p.themes.some((t) => forYou.includes(t)) : p.themes.includes(theme)));
       let fresh = pool.filter((p) => !seen.current.has(p.id));
       if (!fresh.length) fresh = pool;
@@ -84,7 +80,7 @@ function Trainer() {
         setState("solve");
       }, 600);
     },
-    [theme, level, forYou, ratingKey],
+    [theme, level, forYou],
   );
 
   const forKey = theme === "foryou" ? forYou.join() : "";
@@ -103,10 +99,10 @@ function Trainer() {
     const next = Math.max(100, Math.round(rating + 40 * ((solved ? 1 : 0) - expected)));
     setRating(next);
     setDelta(next - rating);
-    localStorage.setItem(ratingKey, String(next));
+    localStorage.setItem("kp-puzzle-rating", String(next));
     setStreak(solved ? streak + 1 : 0);
     setHistory((h) => [{ puzzleId: puzzle.id, solved }, ...h]);
-    saveProgress({ kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved });
+    postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch(() => {});
   };
 
   const onMove = (from: string, to: string, promotion?: string) => {

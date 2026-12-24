@@ -160,9 +160,6 @@ function judge(fen: string, san: string, ply: number, pos: Analysis, next: Analy
   const secondWin = pos.lines[1] ? mine(pos.lines[1].eval) : null;
   const recapture = !!move.captured && !!previous?.san.includes("x") && previous.uci.slice(2, 4) === move.to;
 
-  // Grades key off `loss`: win-chance percentage points given away vs. the
-  // engine's best move (0 for the best move itself). See the in-app
-  // "How moves are graded" note, which mirrors these thresholds exactly.
   let cls: Classification;
   if (legal === 1) cls = "forced";
   else if (sacrificed && loss <= 2 && winAfter >= 45 && (secondWin == null || secondWin < 97)) cls = "brilliant";
@@ -265,60 +262,24 @@ let runs = 0;
 
 export async function reviewGame(
   pgn: string,
-  opts: {
-    depth: number;
-    movetime: number;
-    onProgress?: (done: number, total: number, index: number, ev: Eval, analysis: Analysis) => void;
-    signal?: AbortSignal;
-    /**
-     * Positions already analysed by an earlier, interrupted run of this same
-     * review (same PGN). They are reused as-is, so resuming after a pause,
-     * a crash or a closed tab never redoes finished work — and a review is
-     * only ever reported complete when every position really was analysed.
-     */
-    resume?: (Analysis | undefined)[];
-  },
+  opts: { depth: number; movetime: number; onProgress?: (done: number, total: number, index: number, ev: Eval) => void; signal?: AbortSignal },
 ): Promise<Review> {
   const replay = replayPgn(pgn);
-  if (!replay) throw new Error("This game has no readable moves. Check that the PGN is a complete, valid game.");
+  if (!replay) throw new Error("This game has no readable moves.");
   const total = replay.fens.length;
   const positions: Analysis[] = new Array(total);
   let next = 0;
   let done = 0;
-  if (opts.resume) {
-    for (let i = 0; i < Math.min(total, opts.resume.length); i++) {
-      if (opts.resume[i]) {
-        positions[i] = opts.resume[i]!;
-        done++;
-      }
-    }
-    if (done) {
-      const last = positions.findLastIndex((p) => p !== undefined);
-      opts.onProgress?.(done, total, last, positions[last].eval, positions[last]);
-    }
-  }
   // Each review gets its own engines so that cancelling one cannot disturb another.
   const run = `review-${++runs}`;
   const count = Math.min(reviewWorkers(), total);
-  const analyzeOne = async (fen: string, worker: number): Promise<Analysis> => {
-    try {
-      return await analyzePosition(fen, { depth: opts.depth, movetime: opts.movetime, multipv: 2, engine: `${run}:${worker}`, signal: opts.signal });
-    } catch (e) {
-      if (opts.signal?.aborted) throw e;
-      // One bad position (a hung worker, a transient failure) must not throw
-      // away the whole review: restart this worker once and try again.
-      disposeEngine(`${run}:${worker}`);
-      return await analyzePosition(fen, { depth: opts.depth, movetime: opts.movetime, multipv: 2, engine: `${run}:${worker}`, signal: opts.signal });
-    }
-  };
   const work = async (worker: number) => {
     while (next < total) {
       if (opts.signal?.aborted) throw new Error("cancelled");
       const i = next++;
-      if (positions[i] !== undefined) continue;
-      positions[i] = await analyzeOne(replay.fens[i], worker);
+      positions[i] = await analyzePosition(replay.fens[i], { depth: opts.depth, movetime: opts.movetime, multipv: 2, engine: `${run}:${worker}`, signal: opts.signal });
       if (opts.signal?.aborted) throw new Error("cancelled");
-      opts.onProgress?.(++done, total, i, positions[i].eval, positions[i]);
+      opts.onProgress?.(++done, total, i, positions[i].eval);
     }
   };
   try {

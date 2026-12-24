@@ -14,13 +14,6 @@ const nextConfig: NextConfig = {
       },
       // The engine files never change between releases.
       { source: "/engine/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=604800" }] },
-      // Stockfish compiles the WASM with instantiateStreaming, which browsers
-      // only accept when the MIME type is exactly application/wasm. Say so
-      // explicitly instead of trusting the host's static-file table.
-      {
-        source: "/engine/stockfish-19-lite-single.wasm",
-        headers: [{ key: "Content-Type", value: "application/wasm" }],
-      },
     ];
   },
 };

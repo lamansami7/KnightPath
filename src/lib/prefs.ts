@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 export interface Prefs {
   theme: "navy" | "charcoal" | "light";
-  threads: "auto" | "1" | "2" | "3" | "4";
+  threads: "auto" | "1" | "2" | "4";
   sidebar: "open" | "mini";
   board: "green" | "brown" | "blue" | "purple" | "slate";
   pieces: "neo" | "tatiana" | "cburnett";

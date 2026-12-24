@@ -4,12 +4,8 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Chess, validateFen } from "chess.js";
 import Board, { Piece, type Arrow } from "@/components/Board";
-import { BoardLayout, Chips, San } from "@/components/ui";
-import { analyzePosition, formatEval, getEngine, type Analysis } from "@/lib/chess/engine";
-
-/** Engine effort presets; deeper searches are slower, especially on Chromebooks. */
-const SPEEDS = { fast: { depth: 12, movetime: 400 }, standard: { depth: 16, movetime: 1000 }, deep: { depth: 20, movetime: 2500 } } as const;
-type Speed = keyof typeof SPEEDS;
+import { BoardLayout, San } from "@/components/ui";
+import { analyzePosition, formatEval, type Analysis } from "@/lib/chess/engine";
 import { START_FEN, lineToSan, replayPgn } from "@/lib/chess/pgn";
 import { deleteJson, getJson, postJson } from "@/lib/api-client";
 
@@ -63,9 +59,6 @@ function Analyzer() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<Saved[]>([]);
   const [name, setName] = useState("");
-  const [speed, setSpeed] = useState<Speed>("standard");
-  const [stopped, setStopped] = useState(false);
-  const [retryNonce, setRetryNonce] = useState(0);
 
   const current = index ? line[index - 1] : null;
   const fen = editing ? fromSquares(editing, turn) : (current?.fen ?? root);
@@ -82,16 +75,15 @@ function Analyzer() {
   }
 
   useEffect(() => {
-    if (editing || stopped) return;
-    const controller = new AbortController();
-    const { depth, movetime } = SPEEDS[speed];
-    analyzePosition(fen, { depth, movetime, multipv: 3, signal: controller.signal, engine: "analysis" })
-      .then((r) => !controller.signal.aborted && setResult({ ...r, fen }))
-      .catch((e) => !controller.signal.aborted && setError(e instanceof Error ? e.message : "The engine could not analyse this position."));
+    if (editing) return;
+    let live = true;
+    analyzePosition(fen, { depth: 18, movetime: 1500, multipv: 3, skip: () => !live })
+      .then((r) => live && setResult({ ...r, fen }))
+      .catch((e) => live && setError(e.message));
     return () => {
-      controller.abort();
+      live = false;
     };
-  }, [fen, editing, speed, stopped, retryNonce]);
+  }, [fen, editing]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -148,7 +140,7 @@ function Analyzer() {
     parts[3] = "-";
     try {
       if (new Chess(fen).isCheck()) return setError("The side to move is in check, which is the threat.");
-      const r = await analyzePosition(parts.join(" "), { depth: 14, movetime: 700, engine: "analysis" });
+      const r = await analyzePosition(parts.join(" "), { depth: 14, movetime: 700 });
       setThreat(r.bestMove);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No threat found.");
@@ -212,19 +204,7 @@ function Analyzer() {
               </>
             ) : (
               <>
-                <p className="text-3xl font-extrabold mt-2 tabular-nums">{fresh ? formatEval(fresh.eval) : "…"} <span className="text-xs font-normal text-muted">{fresh?.depth ? `Stockfish depth ${fresh.depth}` : fresh ? "Game over" : error ? "Engine error" : stopped ? "Engine stopped" : "Stockfish is thinking"}</span></p>
-                {error && !editing && (
-                  <button className="btn btn-gray mt-2" onClick={() => { setError(""); setStopped(false); setRetryNonce((n) => n + 1); }}>↻ Retry engine</button>
-                )}
-                <div className="flex flex-wrap items-center gap-2 mt-2">
-                  <Chips value={speed} onChange={setSpeed} options={[["fast", "Fast"], ["standard", "Standard"], ["deep", "Deep"]] as const} />
-                  {stopped ? (
-                    <button className="btn btn-gold !py-1.5" onClick={() => setStopped(false)}>Resume engine</button>
-                  ) : (
-                    <button className="btn btn-gray !py-1.5" onClick={() => { getEngine("analysis").stop(); setStopped(true); }}>Stop engine</button>
-                  )}
-                </div>
-                <p className="text-xs text-muted mt-1">Deeper isn&apos;t always better on a slow device — Standard is a good default.</p>
+                <p className="text-3xl font-extrabold mt-2">{fresh ? formatEval(fresh.eval) : "…"} <span className="text-xs font-normal text-muted">{fresh?.depth ? `Stockfish depth ${fresh.depth}` : fresh ? "Game over" : "Stockfish is thinking"}</span></p>
                 {fresh?.lines.map((l, i) => (
                   <button key={i} className="flex w-full gap-2 rounded px-1 py-1 text-left text-sm hover:bg-panel2" onClick={() => { const u = l.pv[0]; onMove(u.slice(0, 2), u.slice(2, 4), u[4]); }}>
                     <b className="w-14 shrink-0">{formatEval(l.eval)}</b>

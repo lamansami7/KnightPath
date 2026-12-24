@@ -5,13 +5,10 @@ import { users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { importGames } from "@/lib/import";
 import { splitPgnGames } from "@/lib/chess/pgn";
-import { clientKey, rateLimit, tooMany } from "@/lib/server/rate-limit";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "No session. Reload the page." }, { status: 401 });
-  const limit = rateLimit(`lichess-sync:${clientKey(req)}`, 20, 60_000);
-  if (!limit.ok) return tooMany(limit.retryAfter);
   const body = await req.json().catch(() => ({}));
   const username = String(body.username ?? "").trim();
   const max = Math.min(200, Math.max(10, Number(body.max) || 50));
@@ -26,7 +23,7 @@ export async function POST(req: Request) {
     if (!res.ok) return NextResponse.json({ error: `Lichess returned an error (${res.status}). Try again shortly.` }, { status: 502 });
     const items = splitPgnGames(await res.text()).map((pgn) => ({ pgn }));
     const result = await importGames(user.id, "lichess", items, username);
-    await db.update(users).set({ lichessUsername: username, lastSyncAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
+    await db.update(users).set({ lichessUsername: username }).where(eq(users.id, user.id));
     return NextResponse.json({ ...result, found: items.length });
   } catch {
     return NextResponse.json({ error: "Could not reach Lichess. You can still import PGN manually." }, { status: 502 });

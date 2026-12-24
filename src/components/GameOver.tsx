@@ -5,17 +5,7 @@ import { useState, type ReactNode } from "react";
 const COLORS = ["#81b64c", "#f7c631", "#5c8bb0", "#fa412d", "#ffffff"];
 
 export default function GameOver({ title, subtitle, celebrate, onClose, children }: { title: string; subtitle: string; celebrate?: boolean; onClose: () => void; children: ReactNode }) {
-  // Deterministic pseudo-randomness: Math.random() in an initialiser makes
-  // server and client first renders differ (a hydration mismatch) if this
-  // overlay is ever server-rendered. The wave pattern looks identical.
-  const [confetti] = useState(() =>
-    Array.from({ length: 40 }, (_, i) => ({
-      left: (i * 37.13 + 11.7) % 100,
-      delay: ((i * 29) % 12) / 20,
-      time: 1.6 + ((i * 53) % 14) / 10,
-      color: COLORS[i % COLORS.length],
-    })),
-  );
+  const [confetti] = useState(() => Array.from({ length: 40 }, (_, i) => ({ left: Math.random() * 100, delay: Math.random() * 0.6, time: 1.6 + Math.random() * 1.4, color: COLORS[i % COLORS.length] })));
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center overflow-hidden fade-in" style={{ background: "rgba(0,0,0,.35)" }}>
       {celebrate && confetti.map((c, i) => <span key={i} className="confetti" style={{ left: `${c.left}%`, background: c.color, animationDelay: `${c.delay}s`, animationDuration: `${c.time}s` }} />)}

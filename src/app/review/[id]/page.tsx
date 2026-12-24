@@ -15,7 +15,7 @@ import { annotatedPgn } from "@/lib/chess/export";
 import { useAccount } from "@/components/account";
 import { getJson, patchJson } from "@/lib/api-client";
 import { replayPgn } from "@/lib/chess/pgn";
-import { analyzePosition, formatEval, reviewWorkers, winChance, type Analysis, type Eval } from "@/lib/chess/engine";
+import { analyzePosition, formatEval, reviewWorkers, winChance, type Eval } from "@/lib/chess/engine";
 import { BAD, CLASSES, countClasses, isReview, reviewGame, type Classification, type Review, type ReviewMove } from "@/lib/chess/review";
 import { play } from "@/lib/sound";
 import { usePrefs } from "@/lib/prefs";
@@ -71,7 +71,6 @@ export default function ReviewPage() {
   const [loadError, setLoadError] = useState("");
   const [review, setReview] = useState<Review | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number; index: number; evals: (Eval | undefined)[] } | null>(null);
-  const [paused, setPaused] = useState(false);
   const [error, setError] = useState("");
   const [speed, setSpeed] = useState<Speed>("standard");
   const [ply, setPly] = useState(0);
@@ -87,82 +86,46 @@ export default function ReviewPage() {
   const [variation, setVariation] = useState<{ fen: string; sans: string[]; last: { from: string; to: string }; eval?: Eval; best?: string | null } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const movesRef = useRef<HTMLDivElement>(null);
-  /** Every position the engine has truly finished, kept so a paused/failed
-   *  review can resume where it stopped instead of starting over. */
-  const analysesRef = useRef<(Analysis | undefined)[]>([]);
 
   const replay = useMemo(() => (game ? replayPgn(game.pgn) : null), [game]);
   const total = replay?.moves.length ?? 0;
 
   const run = useCallback(
-    async (target: GameRow, s: Speed, resume = false) => {
+    async (target: GameRow, s: Speed) => {
       abort.current?.abort();
       const controller = new AbortController();
       abort.current = controller;
       setError("");
-      setPaused(false);
       setReview(null);
       setPly(0);
       setTab("summary");
-      if (!resume) analysesRef.current = [];
-      const resumeFrom = resume ? [...analysesRef.current] : undefined;
-      const totalPositions = replayPgn(target.pgn)?.fens.length ?? 1;
-      const evals: (Eval | undefined)[] = (resumeFrom ?? []).map((a) => a?.eval);
-      const alreadyDone = evals.filter(Boolean).length;
-      setProgress({ done: alreadyDone, total: totalPositions, index: Math.max(0, evals.length - 1), evals: [...evals] });
+      setProgress({ done: 0, total: 1, index: 0, evals: [] });
+      const evals: (Eval | undefined)[] = [];
       try {
         const result = await reviewGame(target.pgn, {
           ...SPEEDS[s],
           signal: controller.signal,
-          resume: resumeFrom,
-          onProgress: (done, all, index, ev, analysis) => {
+          onProgress: (done, all, index, ev) => {
             if (controller.signal.aborted) return;
-            analysesRef.current[index] = analysis;
             evals[index] = ev;
             setProgress({ done, total: all, index, evals: [...evals] });
           },
         });
         if (controller.signal.aborted) return;
-        analysesRef.current = [];
         setReview(result);
         setProgress(null);
         setPly(0);
         play("win");
-        try {
-          await patchJson(`/api/games/${target.id}`, { analysis: result, accuracyWhite: result.accuracyWhite, accuracyBlack: result.accuracyBlack });
-          bump();
-        } catch (e) {
-          // The analysis is real and on screen; only the save failed. Offer a
-          // save-retry below instead of forcing a full re-analysis.
-          setError(`Review finished but could not be saved (${e instanceof Error ? e.message : "network error"}). It is shown below — retry saving, or it will be lost when you leave.`);
-        }
+        await patchJson(`/api/games/${target.id}`, { analysis: result, accuracyWhite: result.accuracyWhite, accuracyBlack: result.accuracyBlack });
+        bump();
       } catch (e) {
-        if (controller.signal.aborted) {
-          // Paused (or leaving): keep every finished position for Resume.
-          setPaused(true);
-          return;
-        }
-        setError(
-          (e instanceof Error ? e.message : "Analysis failed.") +
-            (analysesRef.current.some(Boolean) ? " Positions analysed so far are kept — Resume will continue from there." : ""),
-        );
-        setPaused(true);
+        if (controller.signal.aborted) return;
+        setProgress(null);
+        setError(e instanceof Error ? e.message : "Analysis failed.");
       }
     },
     [bump],
   );
-
-  const retrySave = useCallback(async () => {
-    if (!review || !game) return;
-    setError("");
-    try {
-      await patchJson(`/api/games/${game.id}`, { analysis: review, accuracyWhite: review.accuracyWhite, accuracyBlack: review.accuracyBlack });
-      bump();
-      toast("Review saved.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save the review.");
-    }
-  }, [review, game, bump, toast]);
 
   useEffect(() => {
     getJson<{ game: GameRow }>(`/api/games/${id}`)
@@ -419,55 +382,22 @@ export default function ReviewPage() {
     <>
       {header}
       <div className="panel p-5 text-center pop">
-        <p className="text-4xl font-black tabular-nums">{Math.round((progress.done / progress.total) * 100)}%</p>
-        <p className="font-bold mt-1">{paused ? "Analysis paused" : "Stockfish is analyzing your game…"}</p>
-        <p className="text-xs text-muted">{progress.done} of {progress.total} positions analysed{paused ? "" : ` · ${reviewWorkers()} engine${reviewWorkers() > 1 ? "s" : ""} working in parallel`}</p>
-        <div className="mt-4 h-3 rounded-full bg-panel3 overflow-hidden" role="progressbar" aria-valuenow={Math.round((progress.done / progress.total) * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Analysis progress"><div className="h-full bg-green transition-all duration-300" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
+        <p className="text-4xl font-black">{Math.round((progress.done / progress.total) * 100)}%</p>
+        <p className="font-bold mt-1">Stockfish is analyzing your game…</p>
+        <p className="text-xs text-muted">{progress.done} of {progress.total} positions · {reviewWorkers()} engine{reviewWorkers() > 1 ? "s" : ""} working in parallel</p>
+        <div className="mt-4 h-3 rounded-full bg-panel3 overflow-hidden"><div className="h-full bg-[#81b64c] transition-all duration-300" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
         <div className="mt-4 flex items-end gap-px h-20 rounded bg-[#403d39] overflow-hidden">
           {replay.fens.map((_, i) => (
             <div key={i} className="flex-1 bg-[#f4f3f2] transition-all duration-500" style={{ height: progress.evals[i] ? `${winChance(progress.evals[i]!)}%` : "0%" }} />
           ))}
         </div>
-        {error && <p className="text-sm text-danger mt-3" role="alert">{error}</p>}
-        <p className="text-xs text-muted mt-3">Moves are rated once every position has been analysed. Pausing keeps the finished positions — Resume continues from {progress.done} of {progress.total}, it does not start over.</p>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          {paused ? (
-            <>
-              <button className="btn btn-gold" onClick={() => void run(game, speed, true)}>▶ Resume</button>
-              <button className="btn btn-gray" onClick={() => { analysesRef.current = []; void run(game, speed); }}>↻ Restart</button>
-            </>
-          ) : (
-            <>
-              <button className="btn btn-gray" onClick={() => abort.current?.abort()}>⏸ Pause</button>
-              <button className="btn btn-gray" onClick={() => { analysesRef.current = []; abort.current?.abort(); setProgress(null); setPaused(false); setError(""); }}>✕ Cancel</button>
-            </>
-          )}
-        </div>
+        <p className="text-xs text-muted mt-3">Moves are rated once every position has been analyzed.</p>
       </div>
     </>
   ) : (
     <>
       {header}
-      {error && (
-        <p className="panel p-3 text-sm text-danger" role="alert">
-          {error}{" "}
-          {review ? (
-            <button className="underline font-bold" onClick={() => void retrySave()}>Retry saving</button>
-          ) : (
-            <button className="underline font-bold" onClick={() => void run(game, speed)}>Try again</button>
-          )}
-        </p>
-      )}
-      <details className="panel p-3 text-xs text-muted">
-        <summary className="font-bold text-sm text-ink cursor-pointer">How moves are graded</summary>
-        <p className="mt-1.5 leading-relaxed">
-          Stockfish evaluates every position. Each move loses some winning chances (100% = winning, 0% = lost):
-          under 2 points is <b className="text-ink">Excellent</b>, under 5 is <b className="text-ink">Good</b>, under 10 an{" "}
-          <b className="text-ink">Inaccuracy</b>, 10–20 a <b className="text-ink">Mistake</b>, and 20+ a <b className="text-ink">Blunder</b>.
-          Playing the engine&apos;s top move is <b className="text-ink">Best</b>; known opening moves are <b className="text-ink">Book</b>.
-          Accuracy summarises those losses — it&apos;s KnightPath&apos;s estimate from your engine settings, not Chess.com&apos;s score.
-        </p>
-      </details>
+      {error && <p className="panel p-3 text-sm text-danger">{error} <button className="underline font-bold" onClick={() => run(game, speed)}>Try again</button></p>}
 
       {line ? (
         <div className="panel p-4 pop">
@@ -489,7 +419,7 @@ export default function ReviewPage() {
           <div className="flex gap-2 items-start">
             <span className="w-12 h-12 shrink-0 rounded-lg bg-panel3 p-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/pieces/neo/wN.svg" alt="" aria-hidden className="rounded bg-panel3 p-1" />
+              <img src="/bots/rosa.jpg" alt="Coach" className="rounded" />
             </span>
             <div key={`${ply}${showBest}${!!retry}`} className="relative flex-1 rounded-xl rounded-tl-none bg-white text-[#262421] p-3 pop">
               <div className="flex items-center gap-2">
@@ -517,7 +447,7 @@ export default function ReviewPage() {
       ) : review ? (
         <div className="panel p-3 flex gap-2 items-start rise">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/pieces/neo/wN.svg" alt="" aria-hidden className="w-12 h-12 rounded-lg bg-panel3 p-1.5" />
+          <img src="/bots/rosa.jpg" alt="Coach" className="w-12 h-12 rounded-lg" />
           <p className="flex-1 rounded-xl rounded-tl-none bg-white text-[#262421] p-3 text-sm font-bold">{ply === 0 ? headline(review, userSide, game.result) : "Choose a move to see the coach's comments."}</p>
         </div>
       ) : null}

@@ -2,19 +2,11 @@
 
 import { useGames, useAccount } from "@/components/account";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
-import { AuthPrompt, Empty, PageTitle } from "@/components/ui";
+import { Empty, PageTitle } from "@/components/ui";
 
 export default function ReviewIndex() {
   const { games, loading } = useGames();
-  const { syncing, syncNote, user } = useAccount();
-  if (!user || user.isAnonymous) {
-    return (
-      <div className="space-y-4">
-        <PageTitle title="Game Review" sub="Stockfish rates every move: Brilliant, Great, Best… Mistake, Miss, Blunder." />
-        <AuthPrompt>Reviews are saved with your games. Create a free account, import your Chess.com games, then review them here with real Stockfish analysis.</AuthPrompt>
-      </div>
-    );
-  }
+  const { syncing, syncNote } = useAccount();
   return (
     <div className="space-y-4">
       <PageTitle title="Game Review" sub={syncNote || "Pick a game. Stockfish rates every move: Brilliant, Great, Best… Mistake, Miss, Blunder."} />
