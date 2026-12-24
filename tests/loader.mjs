@@ -9,6 +9,12 @@ const isFile = (p) => existsSync(p) && statSync(p).isFile();
 
 registerHooks({
   resolve(specifier, context, next) {
+    // Route handlers import "next/server", which plain Node cannot resolve
+    // to Next's package entry without the subpath file.
+    if (specifier.startsWith("next/")) {
+      const entry = path.join(root, "node_modules", "next", `${specifier.slice(5)}.js`);
+      if (isFile(entry)) return { url: pathToFileURL(entry).href, shortCircuit: true };
+    }
     let base = null;
     if (specifier.startsWith("@/")) base = path.join(root, "src", specifier.slice(2));
     else if (specifier.startsWith(".") && context.parentURL?.includes("/src/")) base = path.resolve(path.dirname(fileURLToPath(context.parentURL)), specifier);

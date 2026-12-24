@@ -85,34 +85,35 @@ export async function getCurrentUser() {
 export async function requireUser() {
   const user = await getCurrentUser();
   if (!user) {
-    const err = new Error("Unauthorized");
+    const err = new Error("Please log in to continue.");
     (err as Error & { status?: number }).status = 401;
     throw err;
   }
   return user;
 }
 
-/** Ensure a session exists; creates an anonymous account on first visit. */
-export async function ensureGuestSession() {
-  const existing = await getCurrentUser();
-  if (existing) return existing;
-  const [user] = await db.insert(users).values({ name: "Guest", isAnonymous: true }).returning();
-  await createSession(user.id);
-  return user;
-}
-
-/** Move a guest's saved data into an existing account after login. */
+/**
+ * Move a legacy guest session's saved data into a real account after login.
+ * New visitors no longer get silent guest accounts; this only runs when a
+ * pre-existing guest cookie is presented alongside a real login.
+ */
 export async function mergeGuestInto(guestId: string, userId: string) {
   await db.execute(sql`update games g set user_id = ${userId} where user_id = ${guestId}
     and not exists (select 1 from games x where x.user_id = ${userId} and x.external_id = g.external_id)`);
   await db.execute(sql`update puzzle_attempts set user_id = ${userId} where user_id = ${guestId}`);
+  await db.execute(sql`update exercise_progress set user_id = ${userId} where user_id = ${guestId}
+    and not exists (select 1 from exercise_progress x where x.user_id = ${userId} and x.kind = exercise_progress.kind and x.item_id = exercise_progress.item_id)`);
   await db.execute(sql`update training_logs set user_id = ${userId} where user_id = ${guestId}`);
   await db.execute(sql`update saved_positions set user_id = ${userId} where user_id = ${guestId}`);
+  // The guest identity is retired once its data has moved.
+  await db.delete(sessions).where(eq(sessions.userId, guestId));
+  await db.delete(users).where(eq(users.id, guestId));
 }
 
 export type SafeUser = {
   id: string;
   name: string;
+  username: string | null;
   email: string | null;
   chesscomUsername: string | null;
   lichessUsername: string | null;
@@ -128,6 +129,7 @@ export function toSafeUser(u: typeof users.$inferSelect): SafeUser {
   return {
     id: u.id,
     name: u.name,
+    username: u.username ?? null,
     email: u.email,
     chesscomUsername: u.chesscomUsername,
     lichessUsername: u.lichessUsername,

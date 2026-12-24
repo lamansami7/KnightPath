@@ -1,8 +1,11 @@
 // Run against a started server: BASE_URL=http://localhost:3000 node --test tests/integration.test.mjs
+// Requires a reachable DATABASE_URL (the server creates throw-away accounts).
+// CHESSCOM_TEST_USER picks the public Chess.com profile used by the network tests.
 import test from "node:test";
 import assert from "node:assert/strict";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+const CHESSCOM_USER = process.env.CHESSCOM_TEST_USER ?? "erik";
 
 /** A browser-like client with its own cookie jar and client address. */
 function client(ip) {
@@ -23,17 +26,59 @@ function client(ip) {
 }
 
 const run = Date.now();
+const short = String(run % 100000);
 const ip = (n) => `10.${run % 250}.${n}.1`;
 const alice = client(ip(1));
 const bob = client(ip(2));
 const PGN = `[Event "Test ${run}"]\n[White "Alice"]\n[Black "Bob"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1`;
 let gameId;
 
-test("guest sessions are separate", async () => {
-  const a = await alice("/api/auth/guest");
-  const b = await bob("/api/auth/guest");
-  assert.notEqual(a.data.user.id, b.data.user.id);
-  assert.equal((await client(ip(3))("/api/games")).status, 401);
+async function signup(c, who, password = "password123") {
+  const r = await c("/api/auth/signup", {
+    method: "POST",
+    body: { username: who, email: `${who}${run}@example.com`, password, confirmPassword: password },
+  });
+  assert.equal(r.status, 200, `signup for ${who}: ${JSON.stringify(r.data)}`);
+  return r.data.user;
+}
+
+test("visitors have no session and no silent guest account is created", async () => {
+  const anon = client(ip(3));
+  assert.equal((await anon("/api/auth/me")).data.user, null);
+  assert.equal((await anon("/api/games")).status, 401);
+  assert.equal((await anon("/api/auth/guest")).status, 404);
+  assert.equal((await anon("/api/progress")).status, 401);
+  assert.equal((await anon("/api/positions")).status, 401);
+});
+
+test("sign up, duplicate rejection and login by username or email", async () => {
+  const user = await signup(alice, `alice${short}`);
+  assert.equal(user.username, `alice${short}`);
+  assert.equal(user.isAnonymous, false);
+  // Duplicate username (case-insensitive) and duplicate email are rejected.
+  const dupName = await client(ip(7))("/api/auth/signup", {
+    method: "POST",
+    body: { username: `ALICE${short}`, email: `other${run}@example.com`, password: "password123", confirmPassword: "password123" },
+  });
+  assert.equal(dupName.status, 409);
+  const dupEmail = await client(ip(8))("/api/auth/signup", {
+    method: "POST",
+    body: { username: `someone${short}`, email: `alice${short}${run}@example.com`, password: "password123", confirmPassword: "password123" },
+  });
+  assert.equal(dupEmail.status, 409);
+  // Weak passwords and mismatched confirmation are rejected.
+  const fresh = client(ip(9));
+  assert.equal((await fresh("/api/auth/signup", { method: "POST", body: { username: `weak${short}`, email: `weak${run}@example.com`, password: "abc", confirmPassword: "abc" } })).status, 400);
+  assert.equal((await fresh("/api/auth/signup", { method: "POST", body: { username: `weak${short}`, email: `weak${run}@example.com`, password: "password123", confirmPassword: "password124" } })).status, 400);
+  // Wrong password fails; username and email logins both work.
+  assert.equal((await alice("/api/auth/login", { method: "POST", body: { identifier: `alice${short}`, password: "wrong-password" } })).status, 401);
+  await alice("/api/auth/logout", { method: "POST" });
+  assert.equal((await alice("/api/games")).status, 401);
+  assert.equal((await alice("/api/auth/login", { method: "POST", body: { identifier: `alice${short}`, password: "password123" } })).status, 200);
+  await alice("/api/auth/logout", { method: "POST" });
+  assert.equal((await alice("/api/auth/login", { method: "POST", body: { email: `alice${short}${run}@example.com`, password: "password123" } })).status, 200);
+  // Bob gets his own account for the isolation tests below.
+  await signup(bob, `bob${short}`);
 });
 
 test("cross-site writes are blocked", async () => {
@@ -64,6 +109,7 @@ test("bad input is rejected, not crashed on", async () => {
   assert.equal((await alice("/api/positions", { method: "POST", body: { fen: "junk" } })).status, 400);
   assert.equal((await alice("/api/progress", { method: "POST", body: { kind: "admin", itemId: "x" } })).status, 400);
   assert.equal((await alice("/api/auth/profile", { method: "PATCH", body: { avatar: "javascript:alert(1)" } })).status, 400);
+  assert.equal((await alice("/api/auth/profile", { method: "PATCH", body: { username: "no good" } })).status, 400);
 });
 
 test("progress is saved per user", async () => {
@@ -72,16 +118,9 @@ test("progress is saved per user", async () => {
   assert.equal((await bob("/api/progress")).data.progress.length, 0);
 });
 
-test("sign up keeps guest games; login, logout and rate limit work", async () => {
-  const email = `it${run}@example.com`;
-  assert.equal((await alice("/api/auth/signup", { method: "POST", body: { email, password: "password123" } })).status, 200);
-  assert.equal((await alice("/api/games")).data.games.length, 1);
-  await alice("/api/auth/logout", { method: "POST" });
-  assert.equal((await alice("/api/games")).status, 401);
-  assert.equal((await alice("/api/auth/login", { method: "POST", body: { email, password: "wrong-password" } })).status, 401);
-  assert.equal((await alice("/api/auth/login", { method: "POST", body: { email, password: "password123" } })).status, 200);
+test("login rate limit works", async () => {
   let last;
-  for (let i = 0; i < 12; i++) last = await client(ip(9))("/api/auth/login", { method: "POST", body: { email, password: "nope" } });
+  for (let i = 0; i < 12; i++) last = await client(ip(9))("/api/auth/login", { method: "POST", body: { identifier: "nobody", password: "nope" } });
   assert.equal(last.status, 429);
 });
 
@@ -99,25 +138,31 @@ test("online moves are validated by the server and ids stay private", async () =
   assert.equal((await bob(url, { method: "POST", body: { action: "resign" } })).data.game.result, "1-0");
 });
 
-test("Chess.com lookup, month preview and selective import", { skip: process.env.OFFLINE === "1" }, async () => {
-  const carol = client(ip(5));
-  await carol("/api/auth/guest");
-  assert.equal((await carol("/api/chesscom/player?username=../x")).status, 400);
-  assert.equal((await carol(`/api/chesscom/player?username=nouser${run}`)).status, 404);
-  const player = await carol("/api/chesscom/player?username=losewin771");
+test("Chess.com lookup is public; importing needs an account and skips duplicates", { skip: process.env.OFFLINE === "1" }, async () => {
+  const anon = client(ip(10));
+  assert.equal((await anon(`/api/chesscom/player?username=../x`)).status, 400);
+  assert.equal((await anon(`/api/chesscom/player?username=nouser${run}`)).status, 404);
+  const player = await anon(`/api/chesscom/player?username=${CHESSCOM_USER}`);
   assert.equal(player.status, 200);
+  assert.ok(player.data.months.length > 0);
   const month = player.data.months[0];
-  const preview = await carol(`/api/chesscom/month?username=losewin771&month=${month}`);
+  const preview = await anon(`/api/chesscom/month?username=${CHESSCOM_USER}&month=${month}`);
+  assert.equal(preview.status, 200);
   const ids = preview.data.games.slice(0, 2).map((g) => g.id);
-  const imported = await carol("/api/chesscom/import", { method: "POST", body: { username: "losewin771", month, ids } });
+  // Visitors cannot import…
+  assert.equal((await anon("/api/chesscom/import", { method: "POST", body: { username: CHESSCOM_USER, month, ids } })).status, 401);
+  // …but a signed-in account can, once.
+  const carol = client(ip(5));
+  await signup(carol, `carol${short}`);
+  const imported = await carol("/api/chesscom/import", { method: "POST", body: { username: CHESSCOM_USER, month, ids } });
   assert.equal(imported.data.imported, ids.length);
-  assert.equal((await carol("/api/chesscom/import", { method: "POST", body: { username: "losewin771", month, ids } })).data.duplicates, ids.length);
+  assert.equal((await carol("/api/chesscom/import", { method: "POST", body: { username: CHESSCOM_USER, month, ids } })).data.duplicates, ids.length);
   assert.ok((await carol("/api/auth/me")).data.user.lastSyncAt);
 });
 
 test("Lichess import", { skip: process.env.OFFLINE === "1" }, async () => {
   const dave = client(ip(6));
-  await dave("/api/auth/guest");
+  await signup(dave, `dave${short}`);
   const r = await dave("/api/lichess/sync", { method: "POST", body: { username: "thibault", max: 10 } });
   assert.equal(r.status, 200);
   assert.ok(r.data.imported > 0);

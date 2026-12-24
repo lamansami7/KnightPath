@@ -5,7 +5,7 @@ import { Chess } from "chess.js";
 import Board from "@/components/Board";
 import { BoardLayout } from "@/components/ui";
 import GameOver from "@/components/GameOver";
-import { postJson } from "@/lib/api-client";
+import { saveProgress } from "@/lib/api-client";
 import { PUZZLES, type Puzzle } from "@/lib/chess/puzzles";
 import { play } from "@/lib/sound";
 
@@ -94,7 +94,7 @@ export default function RushPage() {
     const next = [...results, solved];
     setResults(next);
     setReady(false);
-    postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch(() => {});
+    saveProgress({ kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved });
     const total = next.filter(Boolean).length;
     if (next.length - total >= 3 || n + 1 >= queue.length) return end(total);
     timer.current = setTimeout(() => load(queue, n + 1), 450);
