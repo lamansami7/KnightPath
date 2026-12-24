@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { getJson, postJson } from "@/lib/api-client";
+import { getJson, patchJson, postJson } from "@/lib/api-client";
 import type { SafeUser } from "@/lib/auth";
 import type { GameRow } from "@/lib/types";
 
@@ -76,11 +76,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   );
 
   const disconnect = useCallback(async () => {
-    await fetch("/api/auth/profile", { method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chesscomUsername: "" }) });
-    setRatings(null);
-    setSyncNote("");
-    setSyncError("");
-    await refresh();
+    try {
+      await patchJson("/api/auth/profile", { chesscomUsername: "" });
+      setRatings(null);
+      setSyncNote("");
+      setSyncError("");
+      await refresh();
+    } catch (e) {
+      setSyncError(e instanceof Error ? e.message : "Could not disconnect Chess.com.");
+    }
   }, [refresh]);
 
   const logout = useCallback(async () => {
@@ -121,11 +125,19 @@ export function useAccount(): Account {
 }
 
 export function useGames(withAnalysis = false) {
-  const { version } = useAccount();
+  const { user, ready, version } = useAccount();
+  const signedIn = !!user && !user.isAnonymous;
   const [games, setGames] = useState<GameRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const reload = useCallback(async () => {
+    if (!ready) return;
+    if (!signedIn) {
+      setGames([]);
+      setError("");
+      setLoading(false);
+      return;
+    }
     try {
       const r = await getJson<{ games: GameRow[] }>(`/api/games${withAnalysis ? "?analysis=1" : ""}`);
       setGames(r.games);
@@ -135,7 +147,7 @@ export function useGames(withAnalysis = false) {
     } finally {
       setLoading(false);
     }
-  }, [withAnalysis]);
+  }, [withAnalysis, ready, signedIn]);
   useEffect(() => {
     const t = setTimeout(reload, 0);
     return () => clearTimeout(t);

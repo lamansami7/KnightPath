@@ -18,6 +18,7 @@ export default function ProfilePage() {
   const [username, setUsername] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [brokenAvatar, setBrokenAvatar] = useState(false);
   const [msg, setMsg] = useState("");
 
   if (!user) return <AuthPrompt>Your profile, imported games and saved progress live under your own KnightPath account.</AuthPrompt>;
@@ -51,9 +52,9 @@ export default function ProfilePage() {
     <div className="max-w-xl mx-auto space-y-4">
       <PageTitle title="Profile" sub={`Signed in as ${user.username ?? user.name} (${user.email ?? "no email"})`} />
       <form className="panel p-5 space-y-3" onSubmit={save}>
-        {user.avatar && (
+        {user.avatar && !brokenAvatar && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={user.avatar} alt="" className="w-20 h-20 rounded-lg object-cover" />
+          <img src={user.avatar} alt="" className="w-20 h-20 rounded-lg object-cover" onError={() => setBrokenAvatar(true)} />
         )}
         <label className="block text-sm font-bold">Display name<input className="input mt-1" value={name ?? user.name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>
         <label className="block text-sm font-bold">KnightPath username<input className="input mt-1" value={username ?? user.username ?? ""} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="3–20 letters, numbers, _" /></label>

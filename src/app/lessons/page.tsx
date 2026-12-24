@@ -7,20 +7,24 @@ import Board from "@/components/Board";
 import { Chips, PageTitle, Progress } from "@/components/ui";
 import { COURSES, LESSONS, LESSON_DEMOS, LESSON_TASKS, type Lesson } from "@/lib/chess/lessons";
 import { getJson, saveProgress } from "@/lib/api-client";
+import { useAccount } from "@/components/account";
 import { play } from "@/lib/sound";
 
 function Lessons() {
   const router = useRouter();
+  const { user, ready } = useAccount();
+  const signedIn = !!user && !user.isAnonymous;
   const id = useSearchParams().get("lesson");
   const lesson = LESSONS.find((l) => l.id === id);
   const [level, setLevel] = useState("All");
   const [done, setDone] = useState<Set<string>>(new Set());
 
   useEffect(() => {
+    if (!ready || !signedIn) return;
     getJson<{ progress: { kind: string; itemId: string; completed: boolean }[] }>("/api/progress")
       .then((r) => setDone(new Set(r.progress.filter((p) => p.kind === "lesson" && p.completed).map((p) => p.itemId))))
       .catch(() => {});
-  }, []);
+  }, [ready, signedIn]);
 
   if (lesson) {
     const next = LESSONS[LESSONS.indexOf(lesson) + 1];

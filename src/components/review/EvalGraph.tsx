@@ -4,8 +4,10 @@ import { CLASSES, type Classification, type Review } from "@/lib/chess/review";
 export const KEY_CLASSES: Classification[] = ["brilliant", "great", "miss", "mistake", "blunder"];
 
 export default function EvalGraph({ review, ply, onSelect }: { review: Review; ply: number; onSelect: (n: number) => void }) {
+  if (!review.moves.length) return null;
   const values = [review.moves[0].before, ...review.moves.map((m) => m.after)].map(winChance);
-  const x = (i: number) => (i / (values.length - 1)) * 300;
+  const denom = Math.max(1, values.length - 1);
+  const x = (i: number) => (i / denom) * 300;
   const y = (v: number) => 75 - v * 0.7;
   const path = values.map((v, i) => `L${x(i)},${y(v)}`).join(" ");
   return (

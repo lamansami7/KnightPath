@@ -56,12 +56,12 @@ export default function GameRowView({ game, leading, trailing }: { game: GameRow
         </span>
         <span className="flex justify-center">
           {reviewed ? (
-            <span className="flex md:flex-col gap-1 md:gap-0 text-center text-sm font-bold leading-6"><span>{game.accuracyWhite}</span><span>{game.accuracyBlack}</span></span>
+            <span className="flex md:flex-col gap-1 md:gap-0 text-center text-sm font-bold leading-6 tabular-nums"><span>{game.accuracyWhite}</span><span>{game.accuracyBlack}</span></span>
           ) : (
             <span className="btn btn-gold !px-3 !py-1.5 text-xs">Review</span>
           )}
         </span>
-        <span className="hidden md:block text-center text-sm text-muted">{game.moveCount}</span>
+        <span className="hidden md:block text-center text-sm text-muted tabular-nums">{game.moveCount}</span>
         <span className="hidden md:block text-right text-xs text-muted">{game.date ? new Date(game.date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—"}</span>
       </Link>
       {trailing}
