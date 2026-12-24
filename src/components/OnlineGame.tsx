@@ -6,6 +6,7 @@ import { Chess } from "chess.js";
 import Board from "./Board";
 import { BoardLayout, Captured, Chips, PlayerStrip } from "./ui";
 import { getJson, postJson } from "@/lib/api-client";
+import { useAccount } from "./account";
 import { START_FEN } from "@/lib/chess/pgn";
 
 interface Row {
@@ -32,6 +33,8 @@ interface Reply {
 }
 
 export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: string | null }) {
+  const { user } = useAccount();
+  const signedIn = !!user && !user.isAnonymous;
   const [state, setState] = useState<(Reply & { received: number }) | null>(null);
   const [open, setOpen] = useState<Row[]>([]);
   const [mine, setMine] = useState<Row[]>([]);
@@ -46,6 +49,7 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
 
   const show = useCallback((r: Reply) => setState(r.game ? { ...r, received: Date.now() } : null), []);
   const lobby = useCallback(async () => {
+    if (!signedIn) return;
     try {
       const r = await getJson<{ open: Row[]; mine: Row[] }>("/api/online");
       setOpen(r.open);
@@ -53,7 +57,7 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not load games.");
     }
-  }, []);
+  }, [signedIn]);
   const fail = (e: unknown) => setMsg(e instanceof Error ? e.message : "Something went wrong.");
 
   const load = useCallback(async (c: string) => show(await getJson<Reply>(`/api/online/${c}`)), [show]);
@@ -82,13 +86,14 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
   };
 
   useEffect(() => {
+    if (!signedIn) return;
     const first = setTimeout(lobby, 0);
     const t = setInterval(lobby, 5000);
     return () => {
       clearTimeout(first);
       clearInterval(t);
     };
-  }, [lobby]);
+  }, [lobby, signedIn]);
 
   const current = game?.code;
   useEffect(() => {
@@ -188,6 +193,15 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
           </div>
           <div className="panel p-3 text-sm font-bold max-h-48 overflow-y-auto">{moves.map((m, i) => `${i % 2 === 0 ? `${i / 2 + 1}. ` : ""}${m}`).join("  ") || "No moves yet."}</div>
         </>
+      ) : !signedIn ? (
+        <div className="panel p-5 space-y-3 text-center">
+          <p className="font-extrabold">Sign in to play online</p>
+          <p className="text-sm text-muted">Online games match you with other KnightPath accounts and let you invite friends with a code.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Link href="/auth/signup?next=%2Fplay%3Ftab%3Donline" className="btn btn-gold">Create free account</Link>
+            <Link href="/auth/login?next=%2Fplay%3Ftab%3Donline" className="btn btn-gray">Log in</Link>
+          </div>
+        </div>
       ) : (
         <>
           <div className="panel p-4 space-y-3">

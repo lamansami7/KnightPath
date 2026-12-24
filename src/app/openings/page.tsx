@@ -58,6 +58,7 @@ function Openings() {
 
   const onMove = (from: string, to: string) => {
     const expected = positions.moves[ply];
+    if (!expected) return;
     if (expected.from === from && expected.to === to) {
       setPly(ply + 1);
       setMessage("✓ Book move!");

@@ -20,9 +20,22 @@ export default function MistakeDrill({ items, streaks, onResult }: { items: Dril
   // Guards the async engine check: moving to the next drill (or unmounting)
   // invalidates a reply that belongs to the previous position.
   const token = useRef(0);
+  const checkAbort = useRef<AbortController | null>(null);
   const revertTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (revertTimer.current) clearTimeout(revertTimer.current); }, []);
-  const reset = (next: number) => { token.current++; if (revertTimer.current) clearTimeout(revertTimer.current); setN(next); setFen(null); setStatus("solve"); setFailed(false); setEngineError(""); };
+  useEffect(() => () => {
+    checkAbort.current?.abort();
+    if (revertTimer.current) clearTimeout(revertTimer.current);
+  }, []);
+  const reset = (next: number) => {
+    token.current++;
+    checkAbort.current?.abort();
+    if (revertTimer.current) clearTimeout(revertTimer.current);
+    setN(next);
+    setFen(null);
+    setStatus("solve");
+    setFailed(false);
+    setEngineError("");
+  };
   /** A clean first-try solve lengthens the interval; any failure restarts it. */
   const record = (success: boolean) =>
     saveProgress({ kind: "review", itemId: item.key, completed: success, score: success ? (streaks[item.key] ?? 0) + 1 : 0, logTraining: success }).then(() => onResult());
@@ -41,14 +54,17 @@ export default function MistakeDrill({ items, streaks, onResult }: { items: Dril
     setFen(c.fen());
     if (from + to + (promotion ?? "") === item.bestUci || c.isCheckmate()) return solved();
     setStatus("checking");
+    checkAbort.current?.abort();
+    const controller = new AbortController();
+    checkAbort.current = controller;
     let good = false;
     try {
-      const r = await analyzePosition(c.fen(), { depth: 14, movetime: 600 });
-      if (mine !== token.current) return;
+      const r = await analyzePosition(c.fen(), { depth: 14, movetime: 600, signal: controller.signal });
+      if (mine !== token.current || controller.signal.aborted) return;
       const chance = (e: Eval) => (item.color === "w" ? winChance(e) : 100 - winChance(e));
       good = chance(item.chanceBefore) - chance(r.eval) < 3;
     } catch (e) {
-      if (mine !== token.current) return;
+      if (mine !== token.current || controller.signal.aborted) return;
       // The engine failed — that is not the student's mistake. Reset the
       // board and let them try the move again once the engine is back.
       setEngineError(e instanceof Error ? e.message : "Stockfish could not check that move.");

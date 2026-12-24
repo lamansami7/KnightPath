@@ -30,7 +30,7 @@ function LoginInner() {
   };
 
   return (
-    <div className="max-w-md mx-auto animate-fade-up">
+    <div className="max-w-md mx-auto rise">
       <div className="panel p-8">
         <h1 className="text-2xl font-bold">Welcome back</h1>
         <p className="text-muted text-sm mt-1">Log in to sync your games, analyses, and training.</p>

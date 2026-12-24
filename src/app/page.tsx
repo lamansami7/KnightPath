@@ -61,6 +61,7 @@ function Dashboard() {
   const { games, loading } = useGames(true);
   const { progress, logs } = useProgress();
   const [picked, setPicked] = useState<TimeClass | null>(null);
+  const [brokenAvatar, setBrokenAvatar] = useState(false);
 
   const weaknesses = useMemo(() => detectWeaknesses(games), [games]);
   const drills = useMemo(() => drillsFromGames(games), [games]);
@@ -90,24 +91,24 @@ function Dashboard() {
   return (
     <div className="space-y-4">
       <header className="panel p-4 sm:p-5 flex flex-wrap items-center gap-4 rise">
-        {user?.avatar ? (
+        {user?.avatar && !brokenAvatar ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={user.avatar} alt="" className="w-16 h-16 rounded-xl ring-2 ring-gold/60" />
+          <img src={user.avatar} alt="" className="w-16 h-16 rounded-xl ring-2 ring-gold/50 object-cover" onError={() => setBrokenAvatar(true)} />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <span className="w-16 h-16 rounded-xl bg-white p-1"><img src="/pieces/neo/wN.svg" alt="" /></span>
+          <span className="w-16 h-16 rounded-xl bg-panel3 border border-line p-1.5 flex items-center justify-center"><img src="/pieces/neo/wN.svg" alt="" /></span>
         )}
         <div className="flex-1 min-w-52">
           <p className="text-xs font-bold uppercase tracking-widest text-gold">Your personal chess coach. Your path to mastery.</p>
-          <h1 className="text-2xl font-black">Welcome back{user?.username ?? user?.name ? `, ${user.username ?? user.name}` : ""}</h1>
+          <h1 className="text-2xl font-black tracking-tight">Welcome back{user?.username ?? user?.name ? `, ${user.username ?? user.name}` : ""}</h1>
           <p className="flex items-center gap-2 text-sm text-muted">
             <span className={`w-2 h-2 rounded-full ${syncError ? "bg-danger" : user?.chesscomUsername ? "bg-green" : "bg-muted"}`} />
             {syncError ? <span className="text-danger">{syncError}</span> : syncing ? syncNote : user?.chesscomUsername ? `Chess.com connected${user.lastSyncAt ? ` · synced ${timeAgo(user.lastSyncAt)}` : ""}` : "Chess.com not connected"}
           </p>
         </div>
         {ratings && CLASSES.filter((k) => ratings[k]).map((k) => (
-          <div key={k} className="rounded-lg bg-panel3/60 px-5 py-2 text-center">
-            <p className="text-2xl font-black">{ratings[k]}</p>
+          <div key={k} className="rounded-lg bg-panel2 border border-line px-5 py-2 text-center">
+            <p className="text-2xl font-black tabular-nums">{ratings[k]}</p>
             <p className="text-xs text-muted capitalize">{k}</p>
           </div>
         ))}
