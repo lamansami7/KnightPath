@@ -29,6 +29,26 @@ The integration and browser tests create throw-away accounts in the database, an
 Changes are additive only (`users.last_sync_at`), applied with `drizzle-kit push`.
 There are no versioned migration files; add them before a production deployment with real users.
 
+## Guest-to-account migration
+
+`mergeGuestInto` previously moved only games, puzzle attempts, training
+logs and saved positions, in four separate statements with no transaction,
+and left duplicate games orphaned under the guest account. `exercise_progress`
+was never migrated, so guest learning progress was lost on login.
+
+The migration now lives in `src/lib/guest-merge.ts` and runs in a single
+transaction: it moves every learning table, merges `exercise_progress`
+conflicts (completed = OR, score = max, attempts = sum, best result from
+the newest row), deletes guest duplicate games (destination copy wins),
+cancels the guest's open online games without transferring live seats,
+deletes guest sessions, and removes the guest account when no online game
+references it. It refuses to run unless the source is anonymous and the
+destination is a registered account, and it is only ever called from the
+login route with the session-derived guest id — there is no public endpoint
+that accepts arbitrary account ids.
+
+Tests: `tests/guest-merge.test.mjs` (isolated PGlite database).
+
 ## Known limitations
 
 - Rate limits are held in memory, per server instance, and trust `x-forwarded-for`.

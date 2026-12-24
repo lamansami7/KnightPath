@@ -2,7 +2,7 @@ import { clientKey, rateLimit, tooMany } from "@/lib/server/rate-limit";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { createSession, getCurrentUser, mergeGuestInto, toSafeUser, verifyPassword } from "@/lib/auth";
+import { createSession, getCurrentUser, mergeGuestInto, MergeGuestError, toSafeUser, verifyPassword } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 
 export async function POST(req: Request) {
@@ -20,7 +20,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
   }
   const guest = await getCurrentUser();
-  if (guest?.isAnonymous) await mergeGuestInto(guest.id, user.id);
+  if (guest?.isAnonymous) {
+    try {
+      await mergeGuestInto(guest.id, user.id);
+    } catch (err) {
+      // A missing guest row means a concurrent login already finished the
+      // transfer, so it is safe to continue. Any other failure must not
+      // create a session: the guest data was not transferred and the user
+      // should retry (the guest session is still valid).
+      if (!(err instanceof MergeGuestError && err.code === "GUEST_NOT_FOUND")) {
+        console.error("Guest data migration failed", err);
+        return NextResponse.json({ error: "Could not transfer your guest progress. Please try again." }, { status: 500 });
+      }
+    }
+  }
   await createSession(user.id);
   return NextResponse.json({ user: toSafeUser(user) });
 }
