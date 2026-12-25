@@ -458,7 +458,7 @@ export default function ReviewPage() {
           <div className="flex gap-2 items-start">
             <span className="w-12 h-12 shrink-0 rounded-lg bg-panel3 p-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/bots/rosa.jpg" alt="Coach" className="rounded" />
+              <img src="/pieces/neo/wN.svg" alt="Coach" className="rounded" />
             </span>
             <Bubble key={`${ply}${showBest}${!!retry}`} tone="light" tail live className="relative flex-1 p-3 pop">
               <div className="flex items-center gap-2">
@@ -486,7 +486,7 @@ export default function ReviewPage() {
       ) : review ? (
         <div className="panel p-3 flex gap-2 items-start rise">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/bots/rosa.jpg" alt="Coach" className="w-12 h-12 rounded-lg" />
+          <img src="/pieces/neo/wN.svg" alt="Coach" className="w-12 h-12 rounded-lg" />
           <Bubble tone="light" tail live className="flex-1 text-sm font-bold">{ply === 0 ? headline(review, userSide, game.result) : "Choose a move to see the coach's comments."}</Bubble>
         </div>
       ) : null}

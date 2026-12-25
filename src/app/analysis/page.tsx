@@ -6,6 +6,7 @@ import { Chess } from "chess.js";
 import Board, { Piece, type Arrow } from "@/components/Board";
 import { BoardLayout, San } from "@/components/ui";
 import { useToast } from "@/components/Toast";
+import { Icons } from "@/components/icons";
 import { analyzePosition, disposeEngine, formatEval, type Analysis } from "@/lib/chess/engine";
 import { START_FEN, lineToSan, replayPgn } from "@/lib/chess/pgn";
 import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
@@ -217,7 +218,7 @@ function Analyzer() {
                 <div className="grid grid-cols-7 gap-1 mt-2">
                   {["K", "Q", "R", "B", "N", "P", "x", "k", "q", "r", "b", "n", "p"].map((p) => (
                     <button key={p} onClick={() => setBrush(p)} aria-label={p === "x" ? "Erase" : p} className={`aspect-square rounded bg-panel3 border-2 ${brush === p ? "border-gold" : "border-transparent"}`}>
-                      {p === "x" ? "🗑" : <Piece code={`${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}`} className="w-full h-full" />}
+                      {p === "x" ? Icons.trash(18) : <Piece code={`${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}`} className="w-full h-full" />}
                     </button>
                   ))}
                 </div>
