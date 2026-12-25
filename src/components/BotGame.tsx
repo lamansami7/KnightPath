@@ -303,7 +303,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     void saveFinishedGame(pendingSaveRef.current);
   }, [retrySaveTick, saveFinishedGame]);
 
-  const finish = (result: string, reason: string, currentSans = sansRef.current) => {
+  const finish = useCallback((result: string, reason: string, currentSans = sansRef.current) => {
     if (finishedRef.current) return;
     finishedRef.current = true;
     gameNo.current++;
@@ -377,9 +377,9 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
       // ignore
     }
     void saveFinishedGame(payload);
-  };
+  }, [saveFinishedGame]);
 
-  const clockExpired = () => {
+  const clockExpired = useCallback(() => {
     if (phaseRef.current !== "playing" || finishedRef.current || !timed) return;
     const turn = turnRef.current;
     const now = Date.now();
@@ -392,9 +392,9 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     setClocks(nextClocks);
     const adj = adjudicateFlagFall(chess, turn);
     finish(adj.result, adj.termination);
-  };
+  }, [chess, timed, finish]);
 
-  const commitMove = (nextSan: string, mover: "w" | "b") => {
+  const commitMove = useCallback((nextSan: string, mover: "w" | "b") => {
     if (phaseRef.current !== "playing" || finishedRef.current) return;
     const now = Date.now();
     let nextClocks = clocksRef.current;
@@ -432,7 +432,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
         finish(outcome.result, reasonLabel, nextSans);
       }
     }
-  };
+  }, [chess, timed, inc, finish]);
 
   // Detect terminal position on replayed state (safety net)
   useEffect(() => {
@@ -575,7 +575,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     return () => clearTimeout(t);
   }, [confirming]);
 
-  const start = () => {
+  const start = useCallback(() => {
     gameNo.current++;
     botAbortRef.current?.abort();
     finishedRef.current = false;
@@ -588,7 +588,8 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     }
     setConfirming(false);
     const color = colorPick === "r" ? (Math.random() < 0.5 ? "w" : "b") : colorPick;
-    const initMs = timed ? base * 60000 : 0;
+    // `base` is `parsedTc.baseSec` (seconds), so the initial clock is seconds × 1000.
+    const initMs = timed ? base * 1000 : 0;
     const initialClocks: ClockPair = { w: initMs, b: initMs };
     externalIdRef.current = `bot:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
     pendingSaveRef.current = null;
@@ -614,10 +615,10 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     setPhase("playing");
     phaseRef.current = "playing";
     play("start");
-  };
+  }, [colorPick, timed, base, bot]);
 
   /** Coach mode: grade the move just played against the engine's choice. */
-  const grade = async (before: string, after: string, uci: string, color: "w" | "b", ply: number) => {
+  const grade = useCallback(async (before: string, after: string, uci: string, color: "w" | "b", ply: number) => {
     const id = gameNo.current;
     const controller = new AbortController();
     try {
@@ -632,9 +633,9 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     } catch {
       // coaching is optional
     }
-  };
+  }, []);
 
-  const onMove = (from: string, to: string, promotion?: string) => {
+  const onMove = useCallback((from: string, to: string, promotion?: string) => {
     if (phase !== "playing" || viewing || finishedRef.current || botThinking || chess.turn() !== me || chess.isGameOver()) {
       return;
     }
@@ -648,7 +649,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     if (coach && phaseRef.current === "playing") {
       void grade(fen, c.fen(), `${from}${to}${made.promotion ?? ""}`, made.color, sans.length + 1);
     }
-  };
+  }, [phase, viewing, botThinking, chess, me, fen, coach, commitMove, grade, sans.length]);
 
   const takeback = () => {
     if (phase !== "playing" || finishedRef.current || !takebacks) return;
@@ -701,16 +702,6 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
   };
 
   const orientation = ((phase === "setup" ? (colorPick === "b" ? "b" : "w") : me) === "w") !== flip ? "w" : "b";
-  const arrows: Arrow[] = hint && !viewing ? [{ uci: hint, color: "#81b64c" }] : [];
-  const badges: Badge[] = [];
-  if (feedback && !viewing && sans.length >= feedback.ply && sans.length <= feedback.ply + 1 && history[feedback.ply - 1]) {
-    badges.push({ square: history[feedback.ply - 1].to, cls: feedback.cls });
-  }
-  if (ending && ending.result !== "1/2-1/2" && !viewing) {
-    for (const p of chess.board().flat()) {
-      if (p?.type === "k") badges.push({ square: p.square, symbol: (ending.result === "1-0") === (p.color === "w") ? "♛" : "#", color: (ending.result === "1-0") === (p.color === "w") ? "#81b64c" : "#fa412d" });
-    }
-  }
 
   const strip = (color: "w" | "b") => {
     const mine = color === (phase === "setup" ? (colorPick === "b" ? "b" : "w") : me);
@@ -885,36 +876,54 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
 
   const won = !!ending && ((ending.result === "1-0" && me === "w") || (ending.result === "0-1" && me === "b"));
 
+  // The board subtree is memoized so the 100 ms clock tick (which re-renders the
+  // clocks and side panel) no longer re-renders the 64-square grid on every tick.
+  // All inputs below are stable between ticks; they change only on real events.
+  const boardNode = useMemo(() => {
+    const arrowsNow: Arrow[] = hint && !viewing ? [{ uci: hint, color: "#81b64c" }] : [];
+    const badgesNow: Badge[] = [];
+    if (feedback && !viewing && sans.length >= feedback.ply && sans.length <= feedback.ply + 1 && history[feedback.ply - 1]) {
+      badgesNow.push({ square: history[feedback.ply - 1].to, cls: feedback.cls });
+    }
+    if (ending && ending.result !== "1/2-1/2" && !viewing) {
+      for (const p of chess.board().flat()) {
+        if (p?.type === "k") badgesNow.push({ square: p.square, symbol: (ending.result === "1-0") === (p.color === "w") ? "♛" : "#", color: (ending.result === "1-0") === (p.color === "w") ? "#81b64c" : "#fa412d" });
+      }
+    }
+    const canAct = phase === "playing" && !viewing && !botThinking && chess.turn() === me;
+    return (
+      <Board
+        fen={shownFen}
+        orientation={orientation}
+        movable={canAct ? me : null}
+        premove={canAct ? me : null}
+        onMove={onMove}
+        lastMove={last}
+        arrows={arrowsNow}
+        badges={badgesNow}
+        blindfold={blindfold && phase === "playing"}
+        overlay={overlay && ending && (
+          <GameOver
+            title={ending.result === "1/2-1/2" ? "Draw" : won ? "You Won!" : "You Lost"}
+            subtitle={`by ${ending.reason}`}
+            celebrate={won}
+            onClose={() => setOverlay(false)}
+          >
+            <div className="flex items-center justify-center gap-4 my-3"><Face bot={bot} size={56} /><span className="font-extrabold text-lg">{ending.result}</span></div>
+            {reviewId && <Link href={`/review/${reviewId}`} className="btn btn-gold w-full">Game Review</Link>}
+            <button className="btn btn-gray w-full mt-2" onClick={start}>Rematch</button>
+          </GameOver>
+        )}
+      />
+    );
+  }, [shownFen, orientation, phase, viewing, botThinking, chess, me, onMove, last, hint, feedback, sans, history, ending, blindfold, overlay, won, reviewId, bot, start]);
+
   return (
     <BoardLayout
       fill
       top={strip(orientation === "w" ? "b" : "w")}
       bottom={strip(orientation)}
-      board={
-        <Board
-          fen={shownFen}
-          orientation={orientation}
-          movable={phase === "playing" && !viewing && !botThinking && chess.turn() === me ? me : null}
-          premove={phase === "playing" && !viewing && !botThinking && chess.turn() === me ? me : null}
-          onMove={onMove}
-          lastMove={last}
-          arrows={arrows}
-          badges={badges}
-          blindfold={blindfold && phase === "playing"}
-          overlay={overlay && ending && (
-            <GameOver
-              title={ending.result === "1/2-1/2" ? "Draw" : won ? "You Won!" : "You Lost"}
-              subtitle={`by ${ending.reason}`}
-              celebrate={won}
-              onClose={() => setOverlay(false)}
-            >
-              <div className="flex items-center justify-center gap-4 my-3"><Face bot={bot} size={56} /><span className="font-extrabold text-lg">{ending.result}</span></div>
-              {reviewId && <Link href={`/review/${reviewId}`} className="btn btn-gold w-full">Game Review</Link>}
-              <button className="btn btn-gray w-full mt-2" onClick={start}>Rematch</button>
-            </GameOver>
-          )}
-        />
-      }
+      board={boardNode}
       side={side}
     />
   );
