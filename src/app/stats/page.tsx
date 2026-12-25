@@ -117,9 +117,9 @@ export default function StatsPage() {
         <div className="panel p-5 flex flex-wrap items-center gap-8 rise">
           <Donut wins={s.wins} draws={s.draws} losses={s.losses} size={160} />
           <div className="flex-1 min-w-48 grid grid-cols-3 gap-3 text-center">
-            {(["Won|s.wins|text-success", "Drawn|s.draws|text-muted", "Lost|s.losses|text-danger"] as const).map((spec) => {
-              const [label, valueExpr, color] = spec.split("|");
-              const n = valueExpr === "s.wins" ? s.wins : valueExpr === "s.draws" ? s.draws : s.losses;
+            {(["Won-0", "Drawn-1", "Lost-2"] as const).map((spec) => {
+              const [label, idx, color] = [spec.slice(0, spec.indexOf("-")), spec.slice(spec.indexOf("-") + 1), spec === "Won-0" ? "text-success" : spec === "Drawn-1" ? "text-muted" : "text-danger"];
+              const n = idx === "0" ? s.wins : idx === "1" ? s.draws : s.losses;
               return (
                 <div key={label} className="rounded-lg bg-panel2 py-4">
                   <p className={`text-3xl font-black ${color}`}><CountUp value={n} /></p>
@@ -195,8 +195,10 @@ export default function StatsPage() {
           <p className="flex justify-between">Puzzles solved<b>{solved} of {progress.attempts.length}</b></p>
           <p className="flex justify-between">Puzzle success rate<b>{progress.attempts.length ? `${Math.round((solved / progress.attempts.length) * 100)}%` : "—"}</b></p>
           <p className="flex justify-between">Sound moves after move 30<b>{s.endgameSolid != null ? `${s.endgameSolid}%` : "—"}</b></p>
-          {["endgame|Endgames completed", "lesson|Lessons completed", "opening|Opening lines learned", "review|Mistakes corrected"].map((pair) => {
-            const [k, l] = pair.split("|");
+          {["endgame-Endgames completed", "lesson-Lessons completed", "opening-Opening lines learned", "review-Mistakes corrected"].map((pair) => {
+            const dash = pair.indexOf("-");
+            const k = pair.slice(0, dash);
+            const l = pair.slice(dash + 1);
             return <p key={k} className="flex justify-between">{l}<b>{progress.progress.filter((p) => p.kind === k && p.completed).length}</b></p>;
           })}
         </div>

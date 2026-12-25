@@ -24,7 +24,7 @@ export function BarChart({ data, height = 90 }: { data: { label: string; value: 
   return (
     <div className="flex items-end gap-1" style={{ height: height + 18 }}>
       {data.map((d, i) => (
-        <div key={i} className="flex-1 flex flex-col items-center justify-end h-full" title={`${d.label}: ${d.value}`}>
+        <div key={i} className="flex-1 flex flex-col items-center justify-end h-full" role="img" aria-label={`${d.label}: ${d.value}`} title={`${d.label}: ${d.value}`}>
           <div className="w-full rounded-t bg-gold transition-all duration-500" style={{ height: d.value ? Math.max(3, (d.value / max) * height) : 0 }} />
           <span className="text-[10px] text-muted truncate max-w-full h-[18px]">{d.label}</span>
         </div>

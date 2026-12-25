@@ -22,6 +22,8 @@ interface Account {
   syncNote: string;
   syncError: string;
   version: number;
+  /** True once the initial session lookup has finished (successfully or not). */
+  ready: boolean;
   refresh: () => Promise<SafeUser | null>;
   bump: () => void;
   sync: (username: string, months: number) => Promise<SyncResult | null>;
@@ -89,6 +91,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [syncNote, setSyncNote] = useState("");
   const [syncError, setSyncError] = useState("");
   const [version, setVersion] = useState(0);
+  const [ready, setReady] = useState(false);
   const started = useRef(false);
   const userRef = useRef<SafeUser | null>(null);
   const syncingRef = useRef(false);
@@ -170,10 +173,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         const fresh = !!r.user?.lastSyncAt && Date.now() - new Date(r.user.lastSyncAt).getTime() < 15 * 60_000 && !!cached;
         if (name && !fresh) void sync(name, 2);
       })
-      .catch((e) => setSyncError(e.message));
+      .catch((e) => setSyncError(e.message))
+      .finally(() => setReady(true));
   }, [sync]);
 
-  return <Ctx.Provider value={{ user, ratings, syncing, syncNote, syncError, version, refresh, bump, sync, disconnect }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, ratings, syncing, syncNote, syncError, version, ready, refresh, bump, sync, disconnect }}>{children}</Ctx.Provider>;
 }
 
 export function useAccount(): Account {

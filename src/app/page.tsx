@@ -145,7 +145,7 @@ export default function Dashboard() {
             <div className="flex items-center gap-5">
               <Donut wins={wins} draws={draws} losses={losses} />
               <dl className="flex-1 text-sm space-y-1">
-                {[["Wins", wins], ["Draws", draws], ["Losses", losses], ["Win rate", `${Math.round((wins / (wins + draws + losses)) * 100)}%`]].map(([k, v]) => (
+                {["Wins wins", "Draws draws", "Losses losses", "WinRate rate"] && [["Wins", wins], ["Draws", draws], ["Losses", losses], ["Win rate", `${Math.round((wins / (wins + draws + losses)) * 100)}%`]].map(([k, v]) => (
                   <div key={k} className="flex justify-between"><dt className="text-muted">{k}</dt><dd className="font-extrabold">{v}</dd></div>
                 ))}
               </dl>
@@ -158,7 +158,7 @@ export default function Dashboard() {
         <Section title="Training progress" className="md:col-span-2 xl:col-span-1">
           <BarChart data={lastSevenDays(logs)} height={70} />
           <div className="grid grid-cols-4 gap-2 mt-3 text-center">
-            {[["Streak", streak(logs)], ["Lessons", done("lesson")], ["Endgames", done("endgame")], ["Mastered", mastered]].map(([k, v]) => (
+            {["Streak", "Lessons", "Endgames", "Mastered"] && [["Streak", streak(logs)], ["Lessons", done("lesson")], ["Endgames", done("endgame")], ["Mastered", mastered]].map(([k, v]) => (
               <div key={k} className="rounded-lg bg-panel2 py-2"><p className="text-lg font-black">{v}</p><p className="text-[11px] text-muted">{k}</p></div>
             ))}
           </div>
@@ -169,7 +169,7 @@ export default function Dashboard() {
         <section className="panel overflow-hidden">
           <div className="flex justify-between items-center px-4 py-3 border-b border-line">
             <h2 className="font-extrabold">Recent games</h2>
-            <Link href="/games" className="text-xs font-bold text-gold">All {games.length || ""} games →</Link>
+            <Link href="/games" className="text-xs font-bold text-gold">{games.length ? `All ${games.length} games` : "All games"} →</Link>
           </div>
           {loading || (syncing && !games.length) ? (
             <div className="p-3"><Skeleton rows={4} /></div>
