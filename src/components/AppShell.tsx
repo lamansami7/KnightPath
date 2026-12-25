@@ -61,7 +61,7 @@ function Shell({ children }: { children: ReactNode }) {
             <Link key={href} href={href} title={collapsed ? label : undefined} aria-label={label} aria-current={active(href) ? "page" : undefined} onClick={() => setDrawer(false)} className={`relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition-colors ${collapsed ? "justify-center" : ""} ${active(href) ? "bg-sidebar-active/15 text-sidebar-active" : "text-sidebar-muted hover:bg-white/5 hover:text-sidebar-ink"}`}>
               {active(href) && <span aria-hidden="true" className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-sidebar-active" />}
               {Icons[icon](20)}
-              {!collapsed && <span className="truncate">{label}</span>}
+              {!collapsed && <span className="min-w-0 leading-snug">{label}</span>}
             </Link>
           ))}
         </div>

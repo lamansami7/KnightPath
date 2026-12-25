@@ -110,7 +110,7 @@ function Openings() {
               </div>
             ) : (
               <>
-                <Bubble tone={done ? "success" : message.startsWith("✕") ? "danger" : "light"} live className="mt-3 text-sm font-bold">{done ? `Line complete with ${mistakes} mistake${mistakes === 1 ? "" : "s"}! 🎉` : message || `Play ${opening.color}'s moves from memory.`}</Bubble>
+                <Bubble tone={done ? "success" : message.startsWith("✕") ? "danger" : "light"} live className="mt-3 text-sm font-bold">{done ? `Line complete with ${mistakes} mistake${mistakes === 1 ? "" : "s"}!` : message || `Play ${opening.color}'s moves from memory.`}</Bubble>
                 <button className="btn btn-gray w-full mt-2" onClick={() => reset("train")}>Start over</button>
               </>
             )}

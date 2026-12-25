@@ -6,6 +6,7 @@ import { Chess, type Square, type PieceSymbol, type Color } from "chess.js";
 import Board, { type Arrow } from "@/components/Board";
 import { BoardLayout, Bubble, Progress } from "@/components/ui";
 import { useToast } from "@/components/Toast";
+import { Icons } from "@/components/icons";
 import { CATEGORIES, ENDGAMES, type Endgame } from "@/lib/chess/endgames";
 import { analyzePosition, disposeEngine, formatEval, type Eval } from "@/lib/chess/engine";
 import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
@@ -225,13 +226,13 @@ export default function EndgamesPage() {
             <Bubble tone={outcome ? (outcome.ok ? "success" : "danger") : busy ? "info" : "light"} live className="mt-3 text-sm font-bold">
               {outcome?.text ?? (busy ? "Stockfish is thinking…" : "Your move.")}
             </Bubble>
-            {hint && <p className="text-sm mt-2">💡 {exercise.hint}</p>}
+            {hint && <p className="text-sm mt-2">{exercise.hint}</p>}
             {(hint || outcome) && <p className="text-sm text-muted mt-2">{exercise.explanation}</p>}
             {error && <p className="text-sm text-danger mt-2" role="alert">{error}</p>}
             <div className="grid grid-cols-2 gap-2 mt-3">
-              <button className="btn btn-gray" onClick={() => setHint(!hint)}>💡 Hint</button>
+              <button className="btn btn-gray" onClick={() => setHint(!hint)}><span className="inline-flex items-center gap-2">{Icons.hint(16)}Hint</span></button>
               <button className="btn btn-gray" disabled={!!outcome || busy} onClick={showMove}>Show move</button>
-              <button className="btn btn-gray" disabled={!sans.some((_, i) => (i % 2 === 0) === (new Chess(exercise.fen).turn() === exercise.player))} onClick={undo}>↩ Undo</button>
+              <button className="btn btn-gray" disabled={!sans.some((_, i) => (i % 2 === 0) === (new Chess(exercise.fen).turn() === exercise.player))} onClick={undo}><span className="inline-flex items-center gap-2">{Icons.undo(16)}Undo</span></button>
               <button className="btn btn-gray" onClick={() => choose({ ...exercise })}>Restart</button>
             </div>
             <Link className="block text-center text-sm text-gold font-bold mt-3" href={`/analysis?fen=${encodeURIComponent(fen)}`}>Open in analysis</Link>
@@ -251,7 +252,7 @@ export default function EndgamesPage() {
             ))}
           </div>
           <div className="panel p-3 space-y-2">
-            <button className="btn btn-gold w-full" disabled={busy} onClick={() => generate(() => randomEndgame())}>🎲 Random endgame</button>
+            <button className="btn btn-gold w-full" disabled={busy} onClick={() => generate(() => randomEndgame())}><span className="inline-flex items-center gap-2">{Icons.dice(16)}Random endgame</span></button>
             <div className="flex gap-2">
               <input className="input font-mono" placeholder="Custom position (FEN)" aria-label="Custom position FEN" value={custom} onChange={(e) => setCustom(e.target.value)} />
               <button

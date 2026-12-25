@@ -26,11 +26,8 @@ const SAVE_KEY = "kp-bot-game";
 const PENDING_SAVE_KEY = "kp-bot-game-finished";
 type Phase = "setup" | "playing" | "over";
 
+/** Bot avatar. The repo ships no bot portrait files, so every bot uses the built-in mark rather than a broken image. */
 function Face({ bot, size }: { bot: Bot; size: number }) {
-  if (bot.image) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={bot.image} alt="" className="rounded-lg object-cover shrink-0" style={{ width: size, height: size }} />;
-  }
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" className="shrink-0" aria-hidden>
       {[11, 17, 23, 29, 35].map((p) => (
@@ -758,8 +755,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
             {groups.map((g) => (
               <div key={g.title} className="rounded-lg bg-panel2">
                 <button className="flex w-full h-[50px] items-center gap-4 pl-0 pr-4 font-extrabold text-[15px] transition hover:brightness-125" onClick={() => setOpenGroup(openGroup === g.title ? null : g.title)} aria-expanded={openGroup === g.title}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={g.bots[g.title === "Beginner" ? 0 : g.bots.length - 1].image!} alt="" className="h-[50px] w-[50px] rounded-l-lg object-cover" />
+                  <span className="h-[50px] w-[50px] shrink-0 flex items-center justify-center rounded-l-lg bg-panel3 p-1"><Face bot={g.bots[g.title === "Beginner" ? 0 : g.bots.length - 1]} size={42} /></span>
                   <span className="flex-1 text-left">{g.title}</span>
                   <span className="text-sm font-medium text-muted">{g.bots.length} bots</span>
                 </button>
@@ -767,8 +763,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 p-2">
                     {g.bots.map((b, i) => (
                       <button key={b.name} onClick={() => { setBot(b); play("move"); }} aria-label={`${b.name} ${b.elo}`} title={`${b.name} · ${b.elo}`} style={{ animationDelay: `${i * 30}ms` }} className={`rise rounded-lg border-[3px] transition hover:-translate-y-1 ${bot.name === b.name && bot.elo === b.elo ? "border-gold" : "border-transparent"}`}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={b.image!} alt="" className="w-full aspect-square rounded-[5px]" />
+                        <span className="flex w-full aspect-square items-center justify-center rounded-[5px] bg-panel3 p-1"><Face bot={b} size={40} /></span>
                         <span className="block text-[11px] font-bold text-muted">{b.elo}</span>
                       </button>
                     ))}
@@ -800,7 +795,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
               </div>
             )}
             <div className="flex gap-2">
-              <button className="btn btn-gray flex-1 !justify-between" onClick={() => setOptions(!options)} aria-expanded={options}><span>⏱ Options · {TIMES.find((t) => t[0] === time)![1]}</span><span>{options ? "▴" : "▾"}</span></button>
+              <button className="btn btn-gray flex-1 !justify-between" onClick={() => setOptions(!options)} aria-expanded={options}><span className="inline-flex items-center gap-2">{Icons.timer(16)}Options · {TIMES.find((t) => t[0] === time)![1]}</span><span>{options ? "▴" : "▾"}</span></button>
               {([["w", "wK"], ["r", "?"], ["b", "bK"]] as const).map(([v, code]) => (
                 <button key={v} onClick={() => setColorPick(v)} aria-pressed={colorPick === v} aria-label={v === "r" ? "Random color" : v === "w" ? "Play white" : "Play black"} className={`w-11 h-11 rounded-md bg-panel3 border-2 text-xl font-extrabold transition hover:brightness-125 ${colorPick === v ? "border-gold" : "border-transparent"}`}>
                   {code === "?" ? "?" : <Piece code={code} className="w-full h-full" />}
