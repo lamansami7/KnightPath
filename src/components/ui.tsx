@@ -18,11 +18,11 @@ export function PageTitle({ title, sub, children }: { title: string; sub?: React
   );
 }
 
-export function Chips<T extends string | number>({ value, options, onChange }: { value: T; options: readonly (readonly [T, ReactNode])[]; onChange: (v: T) => void }) {
+export function Chips<T extends string | number>({ value, options, onChange, label }: { value: T; options: readonly (readonly [T, ReactNode])[]; onChange: (v: T) => void; label?: string }) {
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
       {options.map(([v, label]) => (
-        <button key={v} type="button" onClick={() => onChange(v)} className={`chip ${value === v ? "chip-on" : ""}`}>
+        <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)} className={`chip min-h-10 ${value === v ? "chip-on" : ""}`}>
           {label}
         </button>
       ))}
@@ -32,16 +32,16 @@ export function Chips<T extends string | number>({ value, options, onChange }: {
 
 export function ClassIcon({ cls, size = 20 }: { cls: Classification; size?: number }) {
   return (
-    <span className="inline-flex shrink-0 items-center justify-center rounded-full font-extrabold text-white leading-none" style={{ width: size, height: size, background: CLASSES[cls].color, fontSize: size * 0.5 }} title={CLASSES[cls].label}>
+    <span role="img" aria-label={CLASSES[cls].label} className="inline-flex shrink-0 items-center justify-center rounded-full font-extrabold text-accent-ink leading-none" style={{ width: size, height: size, background: CLASSES[cls].color, fontSize: size * 0.5 }} title={CLASSES[cls].label}>
       {CLASSES[cls].symbol}
     </span>
   );
 }
 
-export function Empty({ icon, title, children, href, action }: { icon: string; title: string; children?: ReactNode; href?: string; action?: string }) {
+export function Empty({ icon, title, children, href, action, inline = false }: { icon: string; title: string; children?: ReactNode; href?: string; action?: string; inline?: boolean }) {
   return (
-    <div className="panel p-10 text-center">
-      <p className="text-4xl">{icon}</p>
+    <div className={`${inline ? "p-6" : "panel p-6 sm:p-10"} text-center`}>
+      <p className="text-4xl" aria-hidden="true">{icon}</p>
       <p className="font-bold mt-3">{title}</p>
       {children && <div className="text-muted text-sm mt-1 max-w-md mx-auto">{children}</div>}
       {href && <Link href={href} className="btn btn-gold mt-5">{action}</Link>}
@@ -70,20 +70,53 @@ export function BoardLayout({ board, side, top, bottom, bar, fill, compact }: { 
   );
 }
 
-export function PlayerStrip({ name, rating, right, avatar, extra }: { name: string; rating?: number | null; right?: ReactNode; avatar?: ReactNode | string | null; extra?: ReactNode }) {
+export function PlayerStrip({ name, rating, right, avatar, extra, color, active }: { name: string; rating?: number | null; right?: ReactNode; avatar?: ReactNode | string | null; extra?: ReactNode; color?: "w" | "b"; active?: boolean }) {
   return (
     <div className="flex items-center gap-2.5 py-1.5 min-h-[52px]">
+      {color && <ColorBadge color={color} />}
       {typeof avatar === "string" && avatar ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={avatar} alt="" className="w-10 h-10 rounded object-cover" />
       ) : (
-        (avatar ?? <span className="w-10 h-10 rounded bg-panel3 flex items-center justify-center font-bold">{name.slice(0, 1).toUpperCase()}</span>)
+        (avatar ?? <span className="w-10 h-10 rounded bg-panel3 flex items-center justify-center font-bold" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>)
       )}
       <span className="min-w-0 leading-tight">
         <span className="block truncate text-sm font-bold">{name} {rating != null && <span className="text-muted font-normal">({rating})</span>}</span>
-        <span className="block h-4 text-xs text-muted">{extra}</span>
+        <span className="block min-h-4 text-xs text-muted">{extra}{active && <span className="ml-1 font-bold text-gold">· To move</span>}</span>
       </span>
-      <span className="ml-auto">{right}</span>
+      <span className="ml-auto shrink-0">{right}</span>
+    </div>
+  );
+}
+
+export function ColorBadge({ color, className = "" }: { color: "w" | "b"; className?: string }) {
+  return <span role="img" aria-label={color === "w" ? "White" : "Black"} title={color === "w" ? "White" : "Black"} className={`inline-block w-3.5 h-3.5 shrink-0 rounded-[3px] border border-black/40 ${color === "w" ? "bg-white" : "bg-[#3d3a37]"} ${className}`} />;
+}
+
+/** Presentational clock; the parent owns all time calculations. */
+export function Clock({ value, label, active = false, low = false, className = "" }: { value: string; label: string; active?: boolean; low?: boolean; className?: string }) {
+  return (
+    <span role="timer" aria-label={`${label}: ${value}${active ? ", active" : ""}${low ? ", low time" : ""}`} className={`inline-block min-w-24 text-right rounded-lg px-3 py-1.5 text-2xl font-extrabold font-mono tabular-nums transition-colors ${active ? low ? "bg-danger text-on-danger ring-2 ring-danger/40" : "bg-surface text-surface-ink ring-2 ring-gold/60" : "bg-panel2 text-muted"} ${className}`}>
+      {value}
+    </span>
+  );
+}
+
+/** Shared, keyboard-friendly move history for surrounding game panels. */
+export function MoveHistory({ moves, selected, onSelect, empty = "No moves yet.", className = "" }: { moves: string[]; selected?: number | null; onSelect?: (ply: number) => void; empty?: string; className?: string }) {
+  return (
+    <div className={`grid grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-y-0.5 text-sm font-bold ${className}`} role="group" aria-label="Move history">
+      {moves.map((san, i) => (
+        <div key={i} className="contents">
+          {i % 2 === 0 && <span className="text-muted font-normal py-1">{i / 2 + 1}.</span>}
+          {onSelect ? (
+            <button type="button" onClick={() => onSelect(i + 1)} aria-current={selected === i + 1 ? "step" : undefined} aria-label={`Move ${i + 1}: ${san}`} className={`text-left rounded px-2 py-1.5 min-h-9 ${selected === i + 1 ? "bg-panel3 text-gold-hi" : "hover:bg-panel2"}`}><San san={san} color={i % 2 ? "b" : "w"} /></button>
+          ) : (
+            <span className="px-2 py-1.5"><San san={san} color={i % 2 ? "b" : "w"} /></span>
+          )}
+        </div>
+      ))}
+      {!moves.length && <p className="col-span-3 px-2 py-2 text-sm font-normal text-muted">{empty}</p>}
     </div>
   );
 }
@@ -140,11 +173,11 @@ export function San({ san }: { san: string; color?: "w" | "b" }) {
   );
 }
 
-export function Progress({ value, max, label }: { value: number; max: number; label?: string }) {
+export function Progress({ value, max, label, tone = "gold" }: { value: number; max: number; label?: string; tone?: "gold" | "success" | "danger" }) {
   const percent = max ? Math.min(100, Math.round((value / max) * 100)) : 0;
   return (
-    <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={label ?? "Progress"} className="h-2.5 rounded-full bg-panel3 overflow-hidden">
-      <div className="h-full rounded-full bg-gold transition-all duration-500" style={{ width: `${percent}%` }} />
+    <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${percent}%`} aria-label={label ?? "Progress"} className="h-2.5 rounded-full bg-panel3 overflow-hidden">
+      <div className={`h-full rounded-full transition-all duration-500 ${tone === "success" ? "bg-success" : tone === "danger" ? "bg-danger" : "bg-gold"}`} style={{ width: `${percent}%` }} />
     </div>
   );
 }
@@ -176,4 +209,36 @@ export function Skeleton({ rows = 3 }: { rows?: number }) {
       {Array.from({ length: rows }, (_, i) => <div key={i} className="h-14 rounded-lg bg-panel2 animate-pulse" />)}
     </div>
   );
+}
+
+/** Compact statistic tile used on the dashboard, stats, and training pages. */
+export function Stat({ label, value, note, className = "" }: { label: string; value: ReactNode; note?: ReactNode; className?: string }) {
+  return (
+    <div className={`stat ${className}`}>
+      <p className="text-xs font-bold text-muted">{label}</p>
+      <p className="text-2xl font-extrabold leading-tight">{value}</p>
+      {note != null && <p className="text-xs text-muted mt-0.5">{note}</p>}
+    </div>
+  );
+}
+
+/** Coach / message bubble. `tone="light"` is a paper note, `tone="dark"` a dark panel note. */
+export function Bubble({ children, tone = "light", tail = false, className = "", live = false }: { children: ReactNode; tone?: "light" | "dark" | "success" | "danger" | "warning" | "info"; tail?: boolean; className?: string; live?: boolean }) {
+  const base = tone === "dark" ? "bubble-dark" : tone === "light" ? "bubble" : `bubble-${tone}`;
+  return <div role={live ? "status" : undefined} aria-live={live ? "polite" : undefined} className={`${base} p-3 ${tail ? "rounded-tl-none" : ""} ${className}`}>{children}</div>;
+}
+
+/** Small status / category badge. Pass a background/text utility pair via `className`. */
+export function Tag({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <span className={`tag ${className}`}>{children}</span>;
+}
+
+/** Keyboard shortcut hint, e.g. <Kbd>Ctrl</Kbd><Kbd>K</Kbd>. */
+export function Kbd({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <kbd className={`kbd ${className}`}>{children}</kbd>;
+}
+
+/** Inline loading spinner. */
+export function Spinner({ className = "" }: { className?: string }) {
+  return <span className={`spinner ${className}`} role="status" aria-label="Loading" />;
 }

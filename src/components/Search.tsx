@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGames } from "./account";
+import { Kbd } from "./ui";
+import { useDialogFocus } from "./useDialogFocus";
 import { LESSONS } from "@/lib/chess/lessons";
 import { OPENINGS } from "@/lib/chess/openings";
 import { opponentOf } from "@/lib/types";
@@ -14,6 +16,7 @@ export default function Search({ onClose }: { onClose: () => void }) {
   const { games } = useGames();
   const [q, setQ] = useState("");
   const [index, setIndex] = useState(0);
+  const ref = useDialogFocus<HTMLDivElement>(true, onClose);
   const results = useMemo(() => {
     const all: [string, string, string][] = [
       ...PAGES.map(([label, href]) => ["Page", label, href] as [string, string, string]),
@@ -29,27 +32,39 @@ export default function Search({ onClose }: { onClose: () => void }) {
   };
   return (
     <div className="fixed inset-0 z-[60] bg-black/65 p-4 pt-[12vh] fade-in" onClick={onClose}>
-      <div className="panel mx-auto max-w-lg overflow-hidden pop" onClick={(e) => e.stopPropagation()}>
-        <input
-          autoFocus
-          className="w-full bg-transparent px-5 py-4 text-lg outline-none border-b border-line"
-          placeholder="Search games, openings, lessons…"
-          value={q}
-          onChange={(e) => { setQ(e.target.value); setIndex(0); }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") onClose();
-            if (e.key === "ArrowDown") { e.preventDefault(); setIndex(Math.min(results.length - 1, index + 1)); }
-            if (e.key === "ArrowUp") { e.preventDefault(); setIndex(Math.max(0, index - 1)); }
-            if (e.key === "Enter" && results[index]) open(results[index][2]);
-          }}
-        />
-        <div className="max-h-[55vh] overflow-y-auto py-1">
+      <div ref={ref} role="dialog" aria-modal="true" aria-label="Search KnightPath" tabIndex={-1} className="panel mx-auto max-w-lg overflow-hidden pop" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2 border-b border-line px-3">
+          <input
+            data-autofocus
+            type="search"
+            role="combobox"
+            aria-label="Search games, openings, lessons, and pages"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            aria-controls="search-results"
+            aria-activedescendant={results[index] ? `search-result-${index}` : undefined}
+            className="min-w-0 flex-1 bg-transparent px-2 py-4 text-lg outline-none"
+            placeholder="Search games, openings, lessons…"
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setIndex(0); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); setIndex((i) => Math.min(Math.max(0, results.length - 1), i + 1)); }
+              if (e.key === "ArrowUp") { e.preventDefault(); setIndex((i) => Math.max(0, i - 1)); }
+              if (e.key === "Enter" && results[index]) open(results[index][2]);
+            }}
+          />
+          <button type="button" onClick={onClose} aria-label="Close search" className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-panel2">✕</button>
+        </div>
+        <div id="search-results" role="listbox" aria-label="Search results" className="max-h-[55vh] overflow-y-auto py-1">
           {results.map(([kind, label, href], i) => (
-            <button key={href} onMouseEnter={() => setIndex(i)} onClick={() => open(href)} className={`flex w-full justify-between gap-3 px-5 py-2.5 text-left text-sm font-bold ${i === index ? "bg-panel3" : ""}`}>
-              <span className="truncate">{label}</span><span className="text-muted font-normal">{kind}</span>
+            <button id={`search-result-${i}`} role="option" aria-selected={i === index} type="button" key={href} onMouseEnter={() => setIndex(i)} onClick={() => open(href)} className={`flex w-full justify-between gap-3 px-5 py-3 text-left text-sm font-bold ${i === index ? "bg-panel3 text-gold-hi" : ""}`}>
+              <span className="truncate">{label}</span><span className="text-muted font-normal shrink-0">{kind}</span>
             </button>
           ))}
-          {!results.length && <p className="px-5 py-4 text-muted text-sm">Nothing found.</p>}
+          {!results.length && <p className="px-5 py-4 text-muted text-sm" role="status">Nothing found. Try another search.</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2 text-xs text-muted">
+          <Kbd>↑</Kbd><Kbd>↓</Kbd><span>navigate</span><Kbd>Enter</Kbd><span>open</span><Kbd>Esc</Kbd><span>close</span>
         </div>
       </div>
     </div>
