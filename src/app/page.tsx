@@ -145,7 +145,7 @@ export default function Dashboard() {
             <div className="flex items-center gap-5">
               <Donut wins={wins} draws={draws} losses={losses} />
               <dl className="flex-1 text-sm space-y-1">
-                {["Wins wins", "Draws draws", "Losses losses", "WinRate rate"] && [["Wins", wins], ["Draws", draws], ["Losses", losses], ["Win rate", `${Math.round((wins / (wins + draws + losses)) * 100)}%`]].map(([k, v]) => (
+                {["Wins", "Draws", "Losses", "Win rate"] && [["Wins", wins], ["Draws", draws], ["Losses", losses], ["Win rate", `${Math.round((wins / (wins + draws + losses)) * 100)}%`]].map(([k, v]) => (
                   <div key={k} className="flex justify-between"><dt className="text-muted">{k}</dt><dd className="font-extrabold">{v}</dd></div>
                 ))}
               </dl>
