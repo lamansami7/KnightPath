@@ -7,7 +7,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --import ./tests/loader.mjs --test tests/unit.test.mjs tests/guest-merge.test.mjs"
+    "test": "node --experimental-transform-types --import ./tests/loader.mjs --test tests/unit.test.mjs tests/security.test.mjs tests/guest-merge.test.mjs"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

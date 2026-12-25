@@ -4,6 +4,7 @@ import { randomBytes } from "crypto";
 import { db } from "@/db";
 import { onlineGames } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
+import { rateLimit, tooMany } from "@/lib/server/rate-limit";
 import { desc, eq, or } from "drizzle-orm";
 
 function makeCode(): string {
@@ -37,6 +38,8 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const limit = rateLimit(`online-create:${user.id}`, 30, 60_000);
+  if (!limit.ok) return tooMany(limit.retryAfter);
   const body = await req.json().catch(() => ({}));
   const timeControl = typeof body.timeControl === "string" && /^\d{1,3}\+\d{1,2}$/.test(body.timeControl) ? body.timeControl : "10+0";
   const [base] = timeControl.split("+").map((x: string) => Number(x) || 0);

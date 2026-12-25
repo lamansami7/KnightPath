@@ -15,15 +15,59 @@ export function isHttpsUrl(value: string): boolean {
 }
 
 /**
- * True when a state-changing request comes from our own pages. Browsers always
- * send Origin on cross-site writes, so a missing header means a non-browser client.
+ * True only when the request explicitly originates from our own host.
+ * A missing Origin header is NOT treated as same-origin: browsers always
+ * send Origin on state-changing fetch/XHR/form requests, so credentialed
+ * writes without one are non-browser or forged traffic and are rejected by
+ * the proxy. (Non-browser API clients, if ever needed, must send Origin.)
  */
 export function sameOrigin(origin: string | null, hosts: (string | null)[]): boolean {
-  if (!origin) return true;
+  if (!origin) return false;
   try {
     const host = new URL(origin).host;
     return hosts.some((h) => h?.split(",")[0].trim() === host);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Read and JSON-parse a request body with a hard size cap, streaming the
+ * body so an oversized payload is rejected without buffering it all in
+ * memory. Returns null for oversized, empty, or invalid JSON bodies —
+ * callers map that to their usual 400/empty-object handling.
+ */
+export async function readJsonLimited(req: Request, maxBytes = 16_384): Promise<unknown> {
+  const declared = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!req.body) return null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  if (total === 0) return null;
+  try {
+    const all = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      all.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(all));
+  } catch {
+    return null;
   }
 }
