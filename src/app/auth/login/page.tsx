@@ -38,7 +38,10 @@ export default function LoginPage() {
         <p className="text-sm text-muted mt-4 text-center">
           New to KnightPath? <Link href="/auth/signup" className="text-gold font-semibold">Create a free account</Link>
         </p>
-        <p className="text-xs text-muted mt-3 text-center">Or keep using guest mode — everything works without an account.</p>
+        <div className="mt-4 border-t border-line pt-4">
+          <Link href="/" className="btn btn-gray w-full">Continue as guest</Link>
+          <p className="text-xs text-muted mt-2 text-center">Everything works without an account, and you can sign up later without losing progress.</p>
+        </div>
       </div>
     </div>
   );

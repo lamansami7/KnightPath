@@ -39,6 +39,14 @@ function summarize(games: GameRow[]) {
   };
 }
 
+const PERIODS: [number, string][] = [[0, "All time"], [7, "7 days"], [30, "30 days"], [90, "90 days"]];
+const TRAINING_COUNTS: [string, string][] = [
+  ["endgame", "Endgames completed"],
+  ["lesson", "Lessons completed"],
+  ["opening", "Opening lines learned"],
+  ["review", "Mistakes corrected"],
+];
+
 function Bar({ label, games }: { label: string; games: GameRow[] }) {
   const s = summarize(games);
   const total = s.wins + s.draws + s.losses;
@@ -46,7 +54,7 @@ function Bar({ label, games }: { label: string; games: GameRow[] }) {
   return (
     <div className="mt-2">
       <p className="flex justify-between text-sm"><b className="truncate">{label}</b><span className="text-muted shrink-0">{total} game{total === 1 ? "" : "s"} · {s.winRate}% won{s.accuracy != null && ` · ${s.accuracy} accuracy`}</span></p>
-      <div className="flex h-3 rounded overflow-hidden mt-1">
+      <div className="flex h-3 rounded overflow-hidden mt-1" role="img" aria-label={`${s.wins} wins, ${s.draws} draws, ${s.losses} losses`}>
         <div className="bg-success" style={{ width: `${(s.wins / total) * 100}%` }} />
         <div className="bg-draw" style={{ width: `${(s.draws / total) * 100}%` }} />
         <div className="bg-danger" style={{ width: `${(s.losses / total) * 100}%` }} />
@@ -100,11 +108,16 @@ export default function StatsPage() {
     ["W / L / D", `${s.wins}/${s.losses}/${s.draws}`, ""],
   ];
   const solved = progress.attempts.filter((a) => a.solved).length;
+  const resultTiles: [string, number, string][] = [
+    ["Won", s.wins, "text-success"],
+    ["Drawn", s.draws, "text-muted"],
+    ["Lost", s.losses, "text-danger"],
+  ];
 
   return (
     <div className="space-y-4">
       <PageTitle title="Statistics" sub="Calculated from your imported games.">
-        <Chips label="Statistics period" value={days} onChange={setDays} options={[[0, "All time"], [7, "7 days"], [30, "30 days"], [90, "90 days"]]} />
+        <Chips label="Statistics period" value={days} onChange={setDays} options={PERIODS} />
       </PageTitle>
       {progress.error && <ErrorState message={progress.error} onRetry={progress.reload} />}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -117,7 +130,7 @@ export default function StatsPage() {
         <div className="panel p-5 flex flex-wrap items-center gap-8 rise">
           <Donut wins={s.wins} draws={s.draws} losses={s.losses} size={160} />
           <div className="flex-1 min-w-48 grid grid-cols-3 gap-3 text-center">
-            {([["Won", s.wins, "text-success"], ["Drawn", s.draws, "text-muted"], ["Lost", s.losses, "text-danger"]] as const).map(([label, n, color]) => (
+            {resultTiles.map(([label, n, color]) => (
               <div key={label} className="rounded-lg bg-panel2 py-4">
                 <p className={`text-3xl font-black ${color}`}><CountUp value={n} /></p>
                 <p className="text-sm font-bold text-muted">{label}</p>
@@ -191,7 +204,7 @@ export default function StatsPage() {
           <p className="flex justify-between">Puzzles solved<b>{solved} of {progress.attempts.length}</b></p>
           <p className="flex justify-between">Puzzle success rate<b>{progress.attempts.length ? `${Math.round((solved / progress.attempts.length) * 100)}%` : "—"}</b></p>
           <p className="flex justify-between">Sound moves after move 30<b>{s.endgameSolid != null ? `${s.endgameSolid}%` : "—"}</b></p>
-          {[["endgame", "Endgames completed"], ["lesson", "Lessons completed"], ["opening", "Opening lines learned"], ["review", "Mistakes corrected"]].map(([k, l]) => (
+          {TRAINING_COUNTS.map(([k, l]) => (
             <p key={k} className="flex justify-between">{l}<b>{progress.progress.filter((p) => p.kind === k && p.completed).length}</b></p>
           ))}
         </div>

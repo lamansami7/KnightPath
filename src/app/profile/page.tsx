@@ -7,14 +7,22 @@ import { ErrorState, PageTitle, Skeleton } from "@/components/ui";
 import { patchJson, postJson } from "@/lib/api-client";
 
 export default function ProfilePage() {
-  const { user, refresh } = useAccount();
+  const { user, ready, refresh } = useAccount();
   const { games, loading, error, reload } = useGames();
   const [name, setName] = useState<string | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [saveError, setSaveError] = useState("");
   const [busy, setBusy] = useState(false);
-  if (!user) return <div className="max-w-xl mx-auto panel p-4" aria-busy="true"><Skeleton rows={3} /></div>;
+  if (!user) {
+    if (!ready) return <div className="max-w-xl mx-auto panel p-4" aria-busy="true"><Skeleton rows={3} /></div>;
+    return (
+      <div className="max-w-xl mx-auto space-y-4">
+        <PageTitle title="Profile" />
+        <ErrorState message="Could not load your account. Check your connection and try again." onRetry={() => void refresh().catch(() => {})} />
+      </div>
+    );
+  }
 
   const save = async (e: FormEvent) => {
     e.preventDefault();

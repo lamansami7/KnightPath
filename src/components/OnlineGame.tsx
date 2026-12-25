@@ -127,9 +127,9 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
     }
   }, []);
 
-  const fail = (e: unknown) => {
+  const fail = useCallback((e: unknown) => {
     setMsg(e instanceof Error ? e.message : "Something went wrong.");
-  };
+  }, []);
 
   const load = useCallback(
     async (c: string) => {
@@ -140,7 +140,7 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
     [show]
   );
 
-  const act = async (c: string, action: string, extra?: object) => {
+  const act = useCallback(async (c: string, action: string, extra?: object) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setInFlight(true);
@@ -170,7 +170,7 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
       inFlightRef.current = false;
       setInFlight(false);
     }
-  };
+  }, [show, lobby, you, fail]);
 
   const create = async () => {
     if (inFlightRef.current) return;
@@ -580,27 +580,38 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
     </>
   );
 
+  // The board subtree is memoized so the 200 ms clock tick (which re-renders the
+  // clocks and status text) no longer re-renders the 64-square grid on every tick.
+  const onMove = useCallback(
+    (from: string, to: string, p?: string) => {
+      if (!game || !canMove) return;
+      void act(game.code, "move", {
+        uci: `${from}${to}${p ?? ""}`,
+        expectedFen: game.fen,
+        expectedPly: moves.length,
+      });
+    },
+    [game, canMove, act, moves.length],
+  );
+  const boardNode = useMemo(
+    () => (
+      <Board
+        fen={game?.fen ?? START_FEN}
+        orientation={orientation}
+        movable={canMove ? you : null}
+        premove={game?.status === "active" && !inFlight ? you : null}
+        lastMove={last}
+        onMove={onMove}
+      />
+    ),
+    [game, orientation, canMove, you, inFlight, last, onMove],
+  );
+
   return (
     <BoardLayout
       top={strip(orientation === "w" ? "b" : "w")}
       bottom={strip(orientation)}
-      board={
-        <Board
-          fen={game?.fen ?? START_FEN}
-          orientation={orientation}
-          movable={canMove ? you : null}
-          premove={game?.status === "active" && !inFlight ? you : null}
-          lastMove={last}
-          onMove={(from, to, p) => {
-            if (!game || !canMove) return;
-            void act(game.code, "move", {
-              uci: `${from}${to}${p ?? ""}`,
-              expectedFen: game.fen,
-              expectedPly: moves.length,
-            });
-          }}
-        />
-      }
+      board={boardNode}
       side={side}
     />
   );
