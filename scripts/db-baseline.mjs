@@ -148,23 +148,46 @@ async function main() {
 
     console.log("");
     if (apply) {
-      await client.query(`CREATE SCHEMA IF NOT EXISTS "drizzle"`);
-      await client.query(
-        `CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migrations" (` +
-          `"id" serial PRIMARY KEY, "hash" text NOT NULL, "created_at" bigint)`,
-      );
-      let inserted = 0;
-      for (const r of pending) {
-        const res = await client.query(
-          `INSERT INTO "drizzle"."__drizzle_migrations" ("hash", "created_at") ` +
-            `VALUES ($1, $2)`,
-          [r.hash, r.when],
+      if (!tableExists) {
+        fail(
+          'The Drizzle migration ledger does not exist. Baseline apply will not create database objects; ' +
+            'create the ledger through the normal Drizzle migration workflow first.',
         );
-        inserted += res.rowCount ?? 0;
+      }
+
+      // Serialize baseline writers and re-check hashes inside the transaction
+      // so concurrent runs cannot insert the same migration twice.
+      await client.query("BEGIN");
+      let inserted = 0;
+      let skipped = alreadyRecorded;
+      try {
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtext('knightpath-db-baseline'))",
+        );
+        const current = await client.query(
+          `SELECT hash FROM "drizzle"."__drizzle_migrations" WHERE hash = ANY($1)`,
+          [toRecord.map((r) => r.hash)],
+        );
+        const known = new Set(current.rows.map((r) => r.hash));
+        skipped = toRecord.filter((r) => known.has(r.hash)).length;
+        const applyPending = toRecord.filter((r) => !known.has(r.hash));
+
+        for (const r of applyPending) {
+          const res = await client.query(
+            `INSERT INTO "drizzle"."__drizzle_migrations" ("hash", "created_at") ` +
+              `VALUES ($1, $2)`,
+            [r.hash, r.when],
+          );
+          inserted += res.rowCount ?? 0;
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
       }
       console.log(
         `${GREEN("✓")} Recorded ${inserted} migration(s) as applied ` +
-          `(skipped ${alreadyRecorded} already present).`,
+          `(skipped ${skipped} already present).`,
       );
       console.log(
         `${BOLD("Next:")} run ${YELLOW("npm run db:migrate")} to apply any newer migrations ` +
