@@ -41,6 +41,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import pg from "pg";
+import { loadJournalSnapshots } from "./db-baseline-utils.mjs";
 
 const { Pool } = pg;
 
@@ -77,6 +78,13 @@ if (!Array.isArray(journal.entries) || journal.entries.length === 0) {
   fail("The migration journal is empty; nothing to baseline.");
 }
 
+let snapshots;
+try {
+  snapshots = loadJournalSnapshots(metaDir, journal);
+} catch (err) {
+  fail(err.message);
+}
+
 async function main() {
   const pool = new Pool({ connectionString, max: 1 });
 
@@ -96,12 +104,9 @@ async function main() {
 
     // 1. Verify the live schema against each migration's snapshot, in order.
     const toRecord = [];
-    for (const entry of journal.entries) {
-      const snapshotPath = join(metaDir, `${entry.tag}_snapshot.json`);
-      if (!existsSync(snapshotPath)) {
-        fail(`Missing snapshot for ${entry.tag} at ${snapshotPath}.`);
-      }
-      const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8"));
+    for (let index = 0; index < journal.entries.length; index += 1) {
+      const entry = journal.entries[index];
+      const snapshot = snapshots[index];
       const problems = await verifySnapshot(client, snapshot);
       if (problems.length === 0) {
         const sql = readFileSync(join(migrationsDir, `${entry.tag}.sql`), "utf8");
@@ -143,23 +148,46 @@ async function main() {
 
     console.log("");
     if (apply) {
-      await client.query(`CREATE SCHEMA IF NOT EXISTS "drizzle"`);
-      await client.query(
-        `CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migrations" (` +
-          `"id" serial PRIMARY KEY, "hash" text NOT NULL, "created_at" bigint)`,
-      );
-      let inserted = 0;
-      for (const r of pending) {
-        const res = await client.query(
-          `INSERT INTO "drizzle"."__drizzle_migrations" ("hash", "created_at") ` +
-            `VALUES ($1, $2)`,
-          [r.hash, r.when],
+      if (!tableExists) {
+        fail(
+          'The Drizzle migration ledger does not exist. Baseline apply will not create database objects; ' +
+            'create the ledger through the normal Drizzle migration workflow first.',
         );
-        inserted += res.rowCount ?? 0;
+      }
+
+      // Serialize baseline writers and re-check hashes inside the transaction
+      // so concurrent runs cannot insert the same migration twice.
+      await client.query("BEGIN");
+      let inserted = 0;
+      let skipped = alreadyRecorded;
+      try {
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtext('knightpath-db-baseline'))",
+        );
+        const current = await client.query(
+          `SELECT hash FROM "drizzle"."__drizzle_migrations" WHERE hash = ANY($1)`,
+          [toRecord.map((r) => r.hash)],
+        );
+        const known = new Set(current.rows.map((r) => r.hash));
+        skipped = toRecord.filter((r) => known.has(r.hash)).length;
+        const applyPending = toRecord.filter((r) => !known.has(r.hash));
+
+        for (const r of applyPending) {
+          const res = await client.query(
+            `INSERT INTO "drizzle"."__drizzle_migrations" ("hash", "created_at") ` +
+              `VALUES ($1, $2)`,
+            [r.hash, r.when],
+          );
+          inserted += res.rowCount ?? 0;
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
       }
       console.log(
         `${GREEN("✓")} Recorded ${inserted} migration(s) as applied ` +
-          `(skipped ${alreadyRecorded} already present).`,
+          `(skipped ${skipped} already present).`,
       );
       console.log(
         `${BOLD("Next:")} run ${YELLOW("npm run db:migrate")} to apply any newer migrations ` +

@@ -18,10 +18,13 @@ import {
   mkdtempSync,
   rmSync,
   cpSync,
+  mkdirSync,
+  copyFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import os from "node:os";
+import { loadJournalSnapshots, snapshotPathForEntry } from "../scripts/db-baseline-utils.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = join(root, "..", "migrations");
@@ -54,9 +57,10 @@ function copyMigrations(destFolder, { onlyTags = null } = {}) {
     for (const entry of journal.entries) {
       if (!keep.has(entry.tag)) {
         rmSync(join(destFolder, `${entry.tag}.sql`), { force: true });
-        rmSync(join(destFolder, "meta", `${entry.tag}_snapshot.json`), {
-          force: true,
-        });
+        rmSync(
+          join(destFolder, "meta", `${String(entry.idx).padStart(4, "0")}_snapshot.json`),
+          { force: true },
+        );
       }
     }
     journal.entries = journal.entries.filter((e) => keep.has(e.tag));
@@ -101,6 +105,55 @@ const EXPECTED_TABLES = [
   "saved_positions",
   "online_games",
 ];
+
+
+test("baseline resolves numbered Drizzle snapshots and validates their journal chain", () => {
+  const journal = JSON.parse(
+    readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8"),
+  );
+
+  const snapshots = loadJournalSnapshots(join(migrationsFolder, "meta"), journal);
+
+  assert.equal(snapshots.length, journal.entries.length);
+  for (let index = 0; index < journal.entries.length; index += 1) {
+    const entry = journal.entries[index];
+    assert.equal(
+      snapshotPathForEntry(join(migrationsFolder, "meta"), entry),
+      join(
+        migrationsFolder,
+        "meta",
+        `${String(entry.idx).padStart(4, "0")}_snapshot.json`,
+      ),
+    );
+    assert.equal(snapshots[index].dialect, journal.dialect);
+    assert.equal(String(snapshots[index].version), String(journal.version));
+    assert.equal(
+      snapshots[index].prevId,
+      index === 0 ? "00000000-0000-0000-0000-000000000000" : snapshots[index - 1].id,
+    );
+  }
+});
+
+test("baseline snapshot loader rejects a missing numbered snapshot", () => {
+  const tmp = mkdtempSync(join(os.tmpdir(), "kp-baseline-missing-"));
+  const meta = join(tmp, "meta");
+  mkdirSync(meta, { recursive: true });
+
+  const journalPath = join(migrationsFolder, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+  copyFileSync(journalPath, join(meta, "_journal.json"));
+  copyFileSync(
+    join(migrationsFolder, "meta", "0000_snapshot.json"),
+    join(meta, "0000_snapshot.json"),
+  );
+
+  assert.throws(
+    () => loadJournalSnapshots(meta, journal),
+    /Missing snapshot for 0001_add_user_id_indexes.*0001_snapshot\.json/,
+  );
+
+  rmSync(tmp, { recursive: true, force: true });
+});
 
 test("1. a fresh database reaches the expected schema", async () => {
   const client = await newDb();
