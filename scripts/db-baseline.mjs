@@ -41,6 +41,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import pg from "pg";
+import { loadJournalSnapshots } from "./db-baseline-utils.mjs";
 
 const { Pool } = pg;
 
@@ -77,6 +78,13 @@ if (!Array.isArray(journal.entries) || journal.entries.length === 0) {
   fail("The migration journal is empty; nothing to baseline.");
 }
 
+let snapshots;
+try {
+  snapshots = loadJournalSnapshots(metaDir, journal);
+} catch (err) {
+  fail(err.message);
+}
+
 async function main() {
   const pool = new Pool({ connectionString, max: 1 });
 
@@ -96,12 +104,9 @@ async function main() {
 
     // 1. Verify the live schema against each migration's snapshot, in order.
     const toRecord = [];
-    for (const entry of journal.entries) {
-      const snapshotPath = join(metaDir, `${entry.tag}_snapshot.json`);
-      if (!existsSync(snapshotPath)) {
-        fail(`Missing snapshot for ${entry.tag} at ${snapshotPath}.`);
-      }
-      const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8"));
+    for (let index = 0; index < journal.entries.length; index += 1) {
+      const entry = journal.entries[index];
+      const snapshot = snapshots[index];
       const problems = await verifySnapshot(client, snapshot);
       if (problems.length === 0) {
         const sql = readFileSync(join(migrationsDir, `${entry.tag}.sql`), "utf8");
