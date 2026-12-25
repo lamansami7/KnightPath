@@ -1,0 +1,6 @@
+probe v1
+              {([["w", "wK"], ["r", "?"], ["b", "bK"]] as const).map(([v, code]) => (
+  — NEVER every 100ms! · × ♛ ⏮ ⚑ … ✕ ▸ 
+  const s = `tpl ${a + b}`;
+  style={{ "--fill": `${((level - 1) / 24) * 100}%` } as CSSProperties}
+  <Tag className={`btn ${confirming ? "!bg-danger" : "btn-gray"}`} />
