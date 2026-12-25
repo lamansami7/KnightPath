@@ -21,6 +21,9 @@ import { play } from "@/lib/sound";
 const TIMES = [["0", "No clock"], ["1+0", "1 min"], ["3+2", "3 | 2"], ["5+0", "5 min"], ["10+0", "10 min"], ["15+10", "15 | 10"]] as const;
 const MARKS: [number, number][] = [[250, 1], [1000, 6], [1600, 12], [2000, 16], [2400, 20], [3200, 25]];
 const SAVE_KEY = "kp-bot-game";
+// A finished game whose server save has not succeeded yet. Kept across
+// reloads so a failed save (offline, 500) never loses the finished game.
+const PENDING_SAVE_KEY = "kp-bot-game-finished";
 type Phase = "setup" | "playing" | "over";
 
 function Face({ bot, size }: { bot: Bot; size: number }) {
@@ -194,6 +197,42 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
         } else if (raw) {
           localStorage.removeItem(SAVE_KEY);
         }
+        if (!saved) {
+          // No live game to restore: retry any finished game that never
+          // reached the server (saved in the outbox by finish()).
+          try {
+            const pendingRaw = localStorage.getItem(PENDING_SAVE_KEY);
+            if (pendingRaw) {
+              const pending = JSON.parse(pendingRaw) as Record<string, unknown>;
+              const valid =
+                typeof pending.pgn === "string" && pending.pgn.length > 0 &&
+                (pending.result === "1-0" || pending.result === "0-1" || pending.result === "1/2-1/2") &&
+                (pending.me === "w" || pending.me === "b") &&
+                typeof pending.externalId === "string" && pending.externalId.length > 0;
+              if (valid) {
+                pendingSaveRef.current = {
+                  pgn: pending.pgn as string,
+                  result: pending.result as string,
+                  reason: typeof pending.reason === "string" ? pending.reason : "completed",
+                  me: pending.me as "w" | "b",
+                  bot: botRef.current,
+                  myName: typeof pending.myName === "string" ? pending.myName : myNameRef.current,
+                  externalId: pending.externalId as string,
+                };
+                setHasPendingSave(true);
+                setRetrySaveTick((n) => n + 1);
+              } else {
+                localStorage.removeItem(PENDING_SAVE_KEY);
+              }
+            }
+          } catch {
+            try {
+              localStorage.removeItem(PENDING_SAVE_KEY);
+            } catch {
+              // ignore
+            }
+          }
+        }
       } catch {
         try {
           localStorage.removeItem(SAVE_KEY);
@@ -248,6 +287,11 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
         termination: payload.reason,
       });
       if (r.latestId) setReviewId(r.latestId);
+      try {
+        localStorage.removeItem(PENDING_SAVE_KEY);
+      } catch {
+        // ignore
+      }
       pendingSaveRef.current = null;
       setHasPendingSave(false);
       setError("");
@@ -272,16 +316,18 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     setEnding({ result, reason });
     setOverlay(true);
     setView(null);
-    try {
-      localStorage.removeItem(SAVE_KEY);
-    } catch {
-      // ignore
-    }
     const won = (result === "1-0" && meRef.current === "w") || (result === "0-1" && meRef.current === "b");
     play(won ? "win" : result === "1/2-1/2" ? "check" : "lose");
     setChat(result === "1/2-1/2" ? "A draw. Fair enough!" : won ? "Well played, you got me!" : "Good game! Want a rematch?");
 
-    if (!currentSans.length) return;
+    if (!currentSans.length) {
+      try {
+        localStorage.removeItem(SAVE_KEY);
+      } catch {
+        // ignore
+      }
+      return;
+    }
     const botName = `${botRef.current.name} (bot)`;
     const currentMe = meRef.current;
     const tc = timeRef.current === "0" ? null : parseMinuteTimeControl(timeRef.current);
@@ -293,7 +339,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
       blackElo: currentMe === "b" ? null : botRef.current.elo,
       result,
       termination: reason,
-      timeControl: tc?.valid ? `${tc.baseSec * 60}+${tc.incSec}` : "-",
+      timeControl: tc?.valid ? `${tc.baseSec}+${tc.incSec}` : "-",
       event: "KnightPath Bot Game",
       date: new Date(),
     });
@@ -310,6 +356,29 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     };
     pendingSaveRef.current = payload;
     setHasPendingSave(true);
+    // Persist the finished game until the server confirms the save. The
+    // in-progress save is dropped only now that the outbox copy exists, so
+    // a reload between finish and a failed POST cannot lose the game.
+    try {
+      localStorage.setItem(
+        PENDING_SAVE_KEY,
+        JSON.stringify({
+          pgn: payload.pgn,
+          result: payload.result,
+          reason: payload.reason,
+          me: payload.me,
+          myName: payload.myName,
+          externalId: payload.externalId,
+        })
+      );
+    } catch {
+      // Storage unavailable/full: the in-memory retry path still applies.
+    }
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // ignore
+    }
     void saveFinishedGame(payload);
   };
 
@@ -516,6 +585,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
     setBotThinking(false);
     try {
       localStorage.removeItem(SAVE_KEY);
+      localStorage.removeItem(PENDING_SAVE_KEY);
     } catch {
       // ignore
     }

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Square, type PieceSymbol, type Color } from "chess.js";
 import Board, { type Arrow } from "@/components/Board";
 import { BoardLayout, Bubble, Progress } from "@/components/ui";
+import { useToast } from "@/components/Toast";
 import { CATEGORIES, ENDGAMES, type Endgame } from "@/lib/chess/endgames";
 import { analyzePosition, disposeEngine, formatEval, type Eval } from "@/lib/chess/engine";
 import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
@@ -60,6 +61,7 @@ async function toExercise(fen: string, title: string, signal?: AbortSignal): Pro
 }
 
 export default function EndgamesPage() {
+  const toast = useToast();
   const [exercise, setExercise] = useState<Endgame>(ENDGAMES[0]);
   const [sans, setSans] = useState<string[]>([]);
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
@@ -75,9 +77,9 @@ export default function EndgamesPage() {
   useEffect(() => {
     getJson<{ progress: { kind: string; itemId: string; completed: boolean }[] }>("/api/progress")
       .then((r) => setDone(new Set(r.progress.filter((p) => p.kind === "endgame" && p.completed).map((p) => p.itemId))))
-      .catch(() => {});
+      .catch((e) => toast(e instanceof Error ? `Could not load endgame progress: ${e.message}` : "Could not load endgame progress.", "error"));
     return () => disposeEngine("analysis");
-  }, []);
+  }, [toast]);
 
   const chess = useMemo(() => {
     const c = new Chess(exercise.fen);
@@ -111,7 +113,9 @@ export default function EndgamesPage() {
     play(ok ? "win" : "wrong");
     if (ok && exercise.id !== "custom") {
       setDone((d) => new Set(d).add(exercise.id));
-      postJson("/api/progress", { kind: "endgame", itemId: exercise.id, completed: true, logTraining: true }).catch(() => {});
+      postJson("/api/progress", { kind: "endgame", itemId: exercise.id, completed: true, logTraining: true }).catch((e) =>
+        toast(e instanceof Error ? `Endgame completed locally, but progress could not be saved: ${e.message}` : "Endgame completed locally, but progress could not be saved.", "error"),
+      );
     }
   };
 

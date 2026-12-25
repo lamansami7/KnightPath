@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import Board, { Piece, type Arrow } from "@/components/Board";
 import { BoardLayout, San } from "@/components/ui";
+import { useToast } from "@/components/Toast";
 import { analyzePosition, disposeEngine, formatEval, type Analysis } from "@/lib/chess/engine";
 import { START_FEN, lineToSan, replayPgn } from "@/lib/chess/pgn";
 import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
@@ -47,6 +48,7 @@ function toSquares(fen: string) {
 }
 
 function Analyzer() {
+  const toast = useToast();
   const param = useSearchParams().get("fen");
   const [root, setRoot] = useState(() => (param && validateLegalFen(param).ok ? param.trim() : START_FEN));
   const [line, setLine] = useState<{ fen: string; san: string; from: string; to: string }[]>([]);
@@ -75,9 +77,11 @@ function Analyzer() {
   }, [root]);
 
   useEffect(() => {
-    getJson<{ positions: Saved[] }>("/api/positions").then((r) => setSaved(r.positions)).catch(() => {});
+    getJson<{ positions: Saved[] }>("/api/positions")
+      .then((r) => setSaved(r.positions))
+      .catch((e) => toast(e instanceof Error ? `Could not load saved positions: ${e.message}` : "Could not load saved positions.", "error"));
     return () => disposeEngine("analysis");
-  }, []);
+  }, [toast]);
 
   const [seen, setSeen] = useState(fen);
   if (seen !== fen) {

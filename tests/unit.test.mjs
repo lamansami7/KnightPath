@@ -17,6 +17,29 @@ const { PUZZLES } = await import("@/lib/chess/puzzles");
 const { LESSONS, LESSON_TASKS, LESSON_DEMOS, COURSES } = await import("@/lib/chess/lessons");
 const { OPENINGS } = await import("@/lib/chess/openings");
 const { ENDGAMES } = await import("@/lib/chess/endgames");
+const { userResult, opponentRating, userRating } = await import("@/lib/types");
+
+test("result/rating helpers treat an unknown user colour as unknown, not Black", () => {
+  const base = {
+    id: "g1", pgn: "", date: null, white: "Alice", black: "Bob",
+    whiteRating: 1500, blackRating: 1700, result: "1-0", timeControl: "600+0",
+    timeClass: "rapid", eco: null, opening: null, source: "local", userColor: null,
+    opponent: "Bob", externalId: null, analyzed: false, accuracyWhite: null,
+    accuracyBlack: null, analysis: null, createdAt: new Date(0),
+  };
+  // A drawn imported game whose colour we could not attribute must not be
+  // silently scored as a win/loss for the signed-in player.
+  assert.equal(userResult({ ...base, result: "1/2-1/2" }), null);
+  assert.equal(userResult({ ...base, result: "1-0" }), null);
+  assert.equal(userResult({ ...base, userColor: "w" }), "win");
+  assert.equal(userResult({ ...base, userColor: "b" }), "loss");
+  assert.equal(userResult({ ...base, userColor: "b", result: "0-1" }), "win");
+  assert.equal(opponentRating({ ...base, userColor: "w" }), 1700);
+  assert.equal(opponentRating({ ...base, userColor: "b" }), 1500);
+  assert.equal(opponentRating(base), null);
+  assert.equal(userRating({ ...base, userColor: "w" }), 1500);
+  assert.equal(userRating(base), null);
+});
 
 test("rate limiter blocks after the limit and resets", () => {
   assert.equal(rateLimit("k", 2, 1000, 0).ok, true);

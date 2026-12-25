@@ -5,6 +5,7 @@ import { Chess } from "chess.js";
 import Board from "@/components/Board";
 import { BoardLayout, Bubble } from "@/components/ui";
 import GameOver from "@/components/GameOver";
+import { useToast } from "@/components/Toast";
 import { postJson } from "@/lib/api-client";
 import { PUZZLES, type Puzzle } from "@/lib/chess/puzzles";
 import { play } from "@/lib/sound";
@@ -30,6 +31,7 @@ function makeRun(): Puzzle[] {
 }
 
 export default function RushPage() {
+  const toast = useToast();
   const [mode, setMode] = useState<Mode>(MODES[0]);
   const [state, setState] = useState<"idle" | "running" | "over">("idle");
   const [queue, setQueue] = useState<Puzzle[]>([]);
@@ -104,7 +106,9 @@ export default function RushPage() {
     const next = [...results, solved];
     setResults(next);
     setReady(false);
-    postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch(() => {});
+    postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch((e) =>
+      toast(e instanceof Error ? `Puzzle result could not be saved: ${e.message}` : "Puzzle result could not be saved.", "error"),
+    );
     const total = next.filter(Boolean).length;
     if (next.length - total >= 3 || n + 1 >= queue.length) return end(total);
     timer.current = setTimeout(() => load(queue, n + 1), 450);

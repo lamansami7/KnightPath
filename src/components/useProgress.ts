@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getJson } from "@/lib/api-client";
 import type { Log } from "@/lib/training/plan";
 
@@ -17,12 +17,16 @@ export function useProgress() {
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [tick, setTick] = useState(0);
+  // Sequence guard: rapid reloads (e.g. two puzzle saves in a row) must not
+  // let an older, slower response overwrite the newest one.
+  const seqRef = useRef(0);
   useEffect(() => {
+    const seq = ++seqRef.current;
     let live = true;
     getJson<ProgressData>("/api/progress")
-      .then((r) => live && (setData(r), setError("")))
-      .catch((e) => live && setError(e.message))
-      .finally(() => live && setLoaded(true));
+      .then((r) => live && seqRef.current === seq && (setData(r), setError("")))
+      .catch((e) => live && seqRef.current === seq && setError(e.message))
+      .finally(() => live && seqRef.current === seq && setLoaded(true));
     return () => {
       live = false;
     };

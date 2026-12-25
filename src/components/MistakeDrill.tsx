@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import Board from "./Board";
 import { BoardLayout, Bubble } from "./ui";
+import { useToast } from "./Toast";
 import { postJson } from "@/lib/api-client";
 import { analyzePosition, disposeEngine, winChance, type Eval } from "@/lib/chess/engine";
 import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
@@ -11,6 +12,7 @@ import { play } from "@/lib/sound";
 import type { DrillItem } from "@/lib/training/drills";
 
 export default function MistakeDrill({ items, streaks, onResult }: { items: DrillItem[]; streaks: Record<string, number>; onResult: () => void }) {
+  const toast = useToast();
   const [n, setN] = useState(0);
   const [fen, setFen] = useState<string | null>(null);
   const [status, setStatus] = useState<"solve" | "checking" | "solved" | "wrong" | "shown">("solve");
@@ -42,7 +44,9 @@ export default function MistakeDrill({ items, streaks, onResult }: { items: Dril
   };
   /** A clean first-try solve lengthens the interval; any failure restarts it. */
   const record = (success: boolean) =>
-    postJson("/api/progress", { kind: "review", itemId: item.key, completed: success, score: success ? (streaks[item.key] ?? 0) + 1 : 0, logTraining: success }).then(onResult).catch(() => {});
+    postJson("/api/progress", { kind: "review", itemId: item.key, completed: success, score: success ? (streaks[item.key] ?? 0) + 1 : 0, logTraining: success })
+      .then(onResult)
+      .catch((e) => toast(e instanceof Error ? `Drill result shown locally, but could not be saved: ${e.message}` : "Drill result shown locally, but could not be saved.", "error"));
 
   const solved = () => {
     setStatus("solved");

@@ -28,21 +28,30 @@ export async function POST(req: Request) {
     let imported = 0;
     let found = 0;
     let warning: string | undefined;
+    let monthFailed = false;
     for (const month of wanted) {
       try {
         const games = await fetchMonth(username, month);
         found += games.length;
         imported += (await importGames(user.id, "chesscom", games.map((g) => ({ pgn: g.pgn!, externalId: g.url, timeClass: g.time_class, url: g.url })), name)).imported;
       } catch (e) {
+        monthFailed = true;
         warning = `Some months could not be loaded: ${e instanceof Error ? e.message : "unknown error"}`;
         break;
       }
     }
-    await db.update(users).set({ chesscomUsername: name, avatar: profile.avatar ?? null, lastSyncAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
+    const updates: Partial<typeof users.$inferInsert> = { chesscomUsername: name, updatedAt: new Date() };
+    // Chess.com profiles without an avatar must not erase a custom avatar the
+    // user saved on their KnightPath profile.
+    if (profile.avatar) updates.avatar = profile.avatar;
+    // A partially failed sync is not a successful sync: leave lastSyncAt
+    // unchanged so the next visit retries instead of showing fresh data.
+    if (!monthFailed) updates.lastSyncAt = new Date();
+    await db.update(users).set(updates).where(eq(users.id, user.id));
     const rating = (k: string) => stats[k]?.last?.rating ?? null;
     return NextResponse.json({
       username: name,
-      avatar: profile.avatar ?? null,
+      avatar: profile.avatar ?? user.avatar ?? null,
       imported,
       found,
       warning,

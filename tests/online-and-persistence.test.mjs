@@ -180,11 +180,13 @@ test("online clocks: server-authoritative deduction, increment, flag-fall & insu
   await onlineMod.handleOnlineAction(db, alice, g1.code, { action: "move", uci: "e2e4" });
   await onlineMod.handleOnlineAction(db, bob, g1.code, { action: "move", uci: "d7d5" });
 
-  // Simulate White almost out of time (500ms) and 5 seconds elapsed since lastMoveAt, with Black having a queen
+  // Simulate White almost out of time (500ms) and 5 seconds elapsed since lastMoveAt, with Black having a queen.
+  // The FEN move number must agree with the PGN ply count (e4 d5 = 2 plies ->
+  // fullmove 2): replayOnlineChess rejects rows where PGN/FEN disagree.
   await db
     .update(schema.onlineGames)
     .set({
-      fen: "4k3/3q4/8/8/8/8/8/4K3 w - - 0 1",
+      fen: "4k3/3q4/8/8/8/8/8/4K3 w - - 0 2",
       pgn: "e4 d5",
       whiteTimeMs: 500,
       lastMoveAt: new Date(Date.now() - 5000),
@@ -282,6 +284,10 @@ test("online multiplayer: resignation, draw offers/decline/withdraw/accept, chec
   assert.equal(accepted.body.game.termination, "agreement");
   const rowAfterDraw = (await db.select().from(schema.onlineGames).where(eq(schema.onlineGames.code, g1.code)))[0];
   assert.ok(rowAfterDraw.pgn.includes('[Termination "agreement"]'));
+  // Regression: the stored PGN result must be the standard draw literal, and
+  // the UI's minute-based control must become seconds (10+0 -> 600+0).
+  assert.ok(rowAfterDraw.pgn.includes('[Result "1/2-1/2"]'), rowAfterDraw.pgn);
+  assert.ok(rowAfterDraw.pgn.includes('[TimeControl "600+0"]'), rowAfterDraw.pgn);
 
   // 2. Rematch flow: Bob offers rematch -> Alice sees "theirs", Bob sees "mine" -> Alice accepts -> swapped colors active game!
   const rematchOff = await onlineMod.handleOnlineAction(db, bob, g1.code, { action: "rematch" });

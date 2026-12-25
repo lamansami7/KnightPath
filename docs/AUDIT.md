@@ -167,3 +167,76 @@ schema the app uses, plus a guard that no migration contains destructive SQL.
 - Weakness detection is heuristic pattern matching; it needs two or more reviewed games.
 - Online play polls the server; there is no websocket push.
 - Piece art "Neo" is original; it resembles, but is not, Chess.com's artwork.
+
+
+## Cross-feature reliability audit (2026-12-25)
+
+A full user-journey audit (auth/guest migration, Chess.com/Lichess import,
+dashboard/statistics consistency, bot + online play, analysis/review
+persistence, training progress) ran against an isolated PGlite database.
+Browser end-to-end tests were **not** executed in that environment (no
+Playwright/browser binaries available); automated coverage is unit +
+integration via `node --test` (`npm test`), plus `typecheck`, `lint`,
+production `build`, and `db:check`.
+
+Bugs found and fixed in that pass:
+
+- **Hardcoded Chess.com username.** The client auto-synced
+  `losewin771` into every account without a saved Chess.com username, so one
+  person's imported games could land in another user's library. The default
+  is removed; auto-sync only runs for a username the server already saved.
+  The ratings cache is now scoped per user id (`kp-ratings:<id>`) so one
+  account's ratings cannot leak into another on a shared browser.
+- **Unknown-colour scoring.** Games whose `userColor` could not be determined
+  were scored as if the user played Black. `userResult`/`opponentRating`/
+  `userRating` now return `null` for unknown colour.
+- **Partial Chess.com sync marked complete.** A month that failed to fetch no
+  longer bumps `lastSyncAt`, so the next visit retries it. A Chess.com
+  profile without an avatar no longer erases the user's custom avatar.
+- **PGN time-control units.** Bot and online games stored the UI's
+  minute-based control (`10+0`) as if it were seconds. Stored PGNs now use
+  seconds (`600+0`), matching Chess.com/Lichess exports.
+- **Online draw header.** Agreed draws were persisted with the non-standard
+  result literal `1/2-1-2`; now `1/2-1/2`.
+- **Silent training failures.** Failed progress/positions saves in Tactics,
+  Rush, Lessons, Endgames, Openings, Mistake Drills, and Analysis now surface
+  a toast with the server's message instead of failing invisibly; a failed
+  review save can be retried without re-running Stockfish.
+- **Review accuracy drift.** `PATCH /api/games/:id` used to let stored
+  accuracy columns and the embedded review disagree; the analysis payload is
+  now authoritative (rounded), and column-only patches sync the stored review.
+- **Missing metadata on direct saves.** Bot/online game saves now derive
+  `timeClass`, `eco`, and `opening` instead of storing `null`.
+- **Non-atomic progress writes.** A training attempt's progress update,
+  puzzle-attempt row, and training log are now one transaction.
+- **Online restore/rematch resilience.** A transient fetch error no longer
+  forgets the saved online game, and rematch polling follows to the new game
+  code even if the first follow-up load failed.
+- **List payload cost.** `GET /api/games` no longer ships every PGN (the
+  largest column) unless `?pgn=1`; pages that replay moves request it
+  explicitly, and batch analysis fetches single games on demand. Saved
+  positions list is capped and position creation is rate-limited.
+
+- **Stale progress responses.** `useProgress` now ignores out-of-order reload
+  responses (request-sequence guard), so two rapid training saves cannot let
+  the older response overwrite the newer state.
+- **Finished bot games lost on reload.** A finished bot game whose save failed
+  existed only in memory; it is now kept in a localStorage outbox
+  (`kp-bot-game-finished`) and retried on the next visit until the server
+  confirms the save.
+- **Online resign/draw races.** Resign and draw offer/accept/decline rewrote
+  the PGN from a snapshot conditioned only on `status = active`, so a move
+  landing concurrently could be overwritten. They now use the same
+  fen + `lastMoveAt` optimistic-concurrency condition as moves.
+- **Corrupt online replay fallback.** `replayOnlineChess` no longer fabricates
+  an empty move history for a mid-game FEN (empty/unparseable PGN), and it
+  rejects rows whose PGN ply count disagrees with the FEN move number —
+  later writes rebuild the PGN from SANs, so a partial history would have
+  silently truncated the game.
+
+Still open (documented, not hidden): progress writes compute the new attempt
+count inside the transaction but two concurrent saves for the same exercise
+can still both read the same base value; the saved-positions list has no
+pagination beyond the 1000-row cap; `users.theme` is written by no current
+client (theme lives in local `kp-prefs-v3`); and browser-level e2e remains
+unverified in environments without a browser binary.

@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { savedPositions } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { validateLegalFen } from "@/lib/chess/rules";
+import { rateLimit, tooMany } from "@/lib/server/rate-limit";
 import { apiErrorStatus, isUuid, readJsonLimited } from "@/lib/server/validate";
 
 export async function GET() {
@@ -13,7 +14,8 @@ export async function GET() {
       .select()
       .from(savedPositions)
       .where(eq(savedPositions.userId, user.id))
-      .orderBy(desc(savedPositions.createdAt));
+      .orderBy(desc(savedPositions.createdAt))
+      .limit(1000);
     return NextResponse.json({ positions: rows });
   } catch (e) {
     const status = apiErrorStatus(e);
@@ -26,6 +28,8 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const user = await requireUser();
+    const limit = rateLimit(`positions:${user.id}`, 60, 60_000);
+    if (!limit.ok) return tooMany(limit.retryAfter);
     const body = (await readJsonLimited(req, 4_096)) as Record<string, unknown> | null;
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid request body." }, { status: 400 });

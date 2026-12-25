@@ -133,6 +133,18 @@ export default function ReviewPage() {
     [bump],
   );
 
+  const saveReview = useCallback(async () => {
+    if (!game || !review) return;
+    setError("");
+    try {
+      await patchJson(`/api/games/${game.id}`, { analysis: review, accuracyWhite: review.accuracyWhite, accuracyBlack: review.accuracyBlack });
+      bump();
+      toast("Review saved.");
+    } catch (saveErr) {
+      setError(saveErr instanceof Error ? `Review completed, but could not be saved: ${saveErr.message}` : "Review completed, but could not be saved.");
+    }
+  }, [game, review, bump, toast]);
+
   useEffect(() => {
     getJson<{ game: GameRow }>(`/api/games/${id}`)
       .then(({ game }) => {
@@ -424,7 +436,7 @@ export default function ReviewPage() {
   ) : (
     <>
       {header}
-      {error && <div className="panel p-3 text-sm text-danger" role="alert">{error} <button type="button" className="underline font-bold" onClick={() => run(game, speed)}>Try again</button></div>}
+      {error && <div className="panel p-3 text-sm text-danger" role="alert">{error} <button type="button" className="underline font-bold" onClick={() => (review && error.startsWith("Review completed") ? void saveReview() : void run(game, speed))}>Try again</button></div>}
 
       {line ? (
         <div className="panel p-4 pop">
