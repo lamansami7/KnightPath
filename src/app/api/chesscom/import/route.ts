@@ -6,7 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { importGames } from "@/lib/import";
 import { errorResponse, fetchMonth } from "@/lib/server/chesscom";
 import { clientKey, rateLimit, tooMany } from "@/lib/server/rate-limit";
-import { isUsername } from "@/lib/server/validate";
+import { isUsername, readJsonLimited } from "@/lib/server/validate";
 
 /**
  * Import one month, optionally limited to chosen games or time controls. The
@@ -17,7 +17,8 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "No session. Reload the page." }, { status: 401 });
   const limit = rateLimit(`chesscom:${clientKey(req)}`, 60, 60_000);
   if (!limit.ok) return tooMany(limit.retryAfter);
-  const body = await req.json().catch(() => ({}));
+  const parsed = await readJsonLimited(req);
+  const body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   const username = String(body.username ?? "").trim();
   const month = String(body.month ?? "");
   if (!isUsername(username) || !/^\d{4}\/\d{2}$/.test(month)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });

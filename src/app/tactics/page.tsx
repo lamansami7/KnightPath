@@ -15,9 +15,13 @@ import { play } from "@/lib/sound";
 
 interface Attempt { puzzleId: string; solved: boolean }
 const apply = (fen: string, uci: string) => {
-  const c = new Chess(fen);
-  const m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-  return { fen: c.fen(), from: m.from, to: m.to, mate: c.isCheckmate() };
+  try {
+    const c = new Chess(fen);
+    const m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    return { fen: c.fen(), from: m.from, to: m.to, mate: c.isCheckmate() };
+  } catch {
+    return null;
+  }
 };
 
 function Trainer() {
@@ -66,6 +70,7 @@ function Trainer() {
       const next = chosen ?? (daily.current ? PUZZLES[(Math.floor(Date.now() / 86400000) * 37) % PUZZLES.length] : near[Math.floor(Math.random() * near.length)]);
       daily.current = false;
       timers.current.forEach(clearTimeout);
+      timers.current = [];
       seen.current.add(next.id);
       failed.current = false;
       setPuzzle(next);
@@ -76,7 +81,8 @@ function Trainer() {
       setDelta(null);
       setShown(false);
       later(() => {
-        setPos(apply(next.fen, next.moves[0]));
+        const first = apply(next.fen, next.moves[0]);
+        if (first) setPos(first);
         setState("solve");
       }, 600);
     },
@@ -85,11 +91,11 @@ function Trainer() {
 
   const forKey = theme === "foryou" ? forYou.join() : "";
   useEffect(() => {
-    const pending = timers.current;
     const first = setTimeout(load, 0);
     return () => {
       clearTimeout(first);
-      pending.forEach(clearTimeout);
+      timers.current.forEach(clearTimeout);
+      timers.current = [];
     };
   }, [theme, level, forKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -99,7 +105,11 @@ function Trainer() {
     const next = Math.max(100, Math.round(rating + 40 * ((solved ? 1 : 0) - expected)));
     setRating(next);
     setDelta(next - rating);
-    localStorage.setItem("kp-puzzle-rating", String(next));
+    try {
+      localStorage.setItem("kp-puzzle-rating", String(next));
+    } catch {
+      // ignore storage errors
+    }
     setStreak(solved ? streak + 1 : 0);
     setHistory((h) => [{ puzzleId: puzzle.id, solved }, ...h]);
     postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch(() => {});
@@ -110,6 +120,7 @@ function Trainer() {
     const uci = from + to + (promotion ?? "");
     const before = pos;
     const made = apply(pos.fen, uci);
+    if (!made) return;
     setPos(made);
     setHint(0);
     // Any checkmate counts, even if the database lists a different one.
@@ -132,7 +143,8 @@ function Trainer() {
     }
     setState("setup");
     later(() => {
-      setPos(apply(made.fen, puzzle.moves[index + 1]));
+      const reply = apply(made.fen, puzzle.moves[index + 1]);
+      if (reply) setPos(reply);
       setIndex(index + 2);
       setState("solve");
     }, 500);
@@ -149,6 +161,7 @@ function Trainer() {
     let fen = pos.fen;
     puzzle.moves.slice(index).forEach((uci, i) => {
       const made = apply(fen, uci);
+      if (!made) return;
       fen = made.fen;
       later(() => {
         setPos(made);

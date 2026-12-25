@@ -28,6 +28,28 @@ export interface GameRow {
   updatedAt: string;
 }
 
+export type GameSource = "chesscom" | "lichess" | "computer" | "online" | "pgn" | "guest" | "manual" | "file" | "local";
+
+export interface ParsedMove {
+  ply: number;
+  san: string;
+  uci: string;
+  color: "w" | "b";
+  from: string;
+  to: string;
+}
+
+/** Evaluation from White's point of view. mate === 0 means checkmate (cp > 0 White won, cp < 0 Black won). */
+export interface Eval {
+  cp: number;
+  mate: number | null;
+}
+
+export interface EngineLine {
+  eval: Eval;
+  pv: string[];
+}
+
 export function resultLabel(game: GameRow): string {
   if (game.result === "1-0") return "White wins";
   if (game.result === "0-1") return "Black wins";

@@ -14,6 +14,14 @@ export function isHttpsUrl(value: string): boolean {
   }
 }
 
+/** Extracts an HTTP status code from an auth/API error, or null if unexpected. */
+export function apiErrorStatus(err: unknown): number | null {
+  if (err && typeof err === "object" && "status" in err && typeof (err as { status?: unknown }).status === "number") {
+    return (err as { status: number }).status;
+  }
+  return null;
+}
+
 /**
  * True only when the request explicitly originates from our own host.
  * A missing Origin header is NOT treated as same-origin: browsers always

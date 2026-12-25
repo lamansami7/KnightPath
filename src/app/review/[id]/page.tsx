@@ -15,8 +15,9 @@ import { annotatedPgn } from "@/lib/chess/export";
 import { useAccount } from "@/components/account";
 import { getJson, patchJson } from "@/lib/api-client";
 import { replayPgn } from "@/lib/chess/pgn";
-import { analyzePosition, formatEval, reviewWorkers, winChance, type Eval } from "@/lib/chess/engine";
+import { analyzePosition, disposeEngine, formatEval, reviewWorkers, winChance, type Eval } from "@/lib/chess/engine";
 import { BAD, CLASSES, countClasses, isReview, reviewGame, type Classification, type Review, type ReviewMove } from "@/lib/chess/review";
+import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
 import { play } from "@/lib/sound";
 import { usePrefs } from "@/lib/prefs";
 import type { GameRow } from "@/lib/types";
@@ -85,6 +86,7 @@ export default function ReviewPage() {
   const [retry, setRetry] = useState<{ message: string; solved: boolean; fen?: string; last?: { from: string; to: string } } | null>(null);
   const [variation, setVariation] = useState<{ fen: string; sans: string[]; last: { from: string; to: string }; eval?: Eval; best?: string | null } | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const probeAbort = useRef<AbortController | null>(null);
   const movesRef = useRef<HTMLDivElement>(null);
 
   const replay = useMemo(() => (game ? replayPgn(game.pgn) : null), [game]);
@@ -116,8 +118,12 @@ export default function ReviewPage() {
         setProgress(null);
         setPly(0);
         play("win");
-        await patchJson(`/api/games/${target.id}`, { analysis: result, accuracyWhite: result.accuracyWhite, accuracyBlack: result.accuracyBlack });
-        bump();
+        try {
+          await patchJson(`/api/games/${target.id}`, { analysis: result, accuracyWhite: result.accuracyWhite, accuracyBlack: result.accuracyBlack });
+          bump();
+        } catch (saveErr) {
+          setError(saveErr instanceof Error ? `Review completed, but could not be saved: ${saveErr.message}` : "Review completed, but could not be saved.");
+        }
       } catch (e) {
         if (controller.signal.aborted) return;
         setProgress(null);
@@ -141,9 +147,12 @@ export default function ReviewPage() {
           }
         } else void run(game, "standard");
       })
-      .catch((e) => setLoadError(e.message));
+      .catch((e) => setLoadError(e instanceof Error ? e.message : "Could not load game."));
     return () => {
       abort.current?.abort();
+      probeAbort.current?.abort();
+      disposeEngine("analysis");
+      disposeEngine("lines");
       if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
     };
   }, [id, run]);
@@ -245,13 +254,21 @@ export default function ReviewPage() {
   }
 
   const showLine = (from: string, sans: string[], title: string) => {
-    const chess = new Chess(from);
-    const fens = [from];
-    const moves = sans.map((s) => {
-      const m = chess.move(s);
-      fens.push(chess.fen());
-      return { from: m.from, to: m.to, san: m.san };
-    });
+    const check = validateLegalFen(from);
+    if (!check.ok || !sans.length) return;
+    const chess = check.chess;
+    const fens = [chess.fen()];
+    const moves: { from: string; to: string; san: string }[] = [];
+    for (const s of sans) {
+      try {
+        const m = chess.move(s);
+        fens.push(chess.fen());
+        moves.push({ from: m.from, to: m.to, san: m.san });
+      } catch {
+        break;
+      }
+    }
+    if (!moves.length) return;
     setShowBest(false);
     setRetry(null);
     setVariation(null);
@@ -259,9 +276,16 @@ export default function ReviewPage() {
   };
 
   const onMove = async (from: string, to: string, promotion?: string) => {
-    const chess = new Chess(fen);
-    const made = chess.move({ from, to, promotion });
-    const uci = from + to + (promotion ?? "");
+    const check = validateLegalFen(fen);
+    if (!check.ok) return;
+    const chess = check.chess;
+    const made = applyLegalMove(chess, `${from}${to}${promotion ?? ""}`);
+    if (!made) return;
+    const uci = `${from}${to}${made.promotion ?? ""}`;
+    probeAbort.current?.abort();
+    const controller = new AbortController();
+    probeAbort.current = controller;
+
     if (retry && move) {
       if (retry.solved) return;
       const next = { fen: chess.fen(), last: { from, to } };
@@ -272,7 +296,8 @@ export default function ReviewPage() {
       }
       setRetry({ ...next, solved: false, message: `Checking ${made.san}…` });
       try {
-        const res = await analyzePosition(chess.fen(), { depth: 16, movetime: 900 });
+        const res = await analyzePosition(chess.fen(), { depth: 16, movetime: 900, signal: controller.signal });
+        if (controller.signal.aborted || res.cancelled) return;
         const chance = (e: Eval) => (move.color === "w" ? winChance(e) : 100 - winChance(e));
         if (chance(move.before) - chance(res.eval) < 3) {
           setRetry({ ...next, solved: true, message: `${made.san} works just as well. Nice!` });
@@ -282,7 +307,7 @@ export default function ReviewPage() {
           play("wrong");
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Engine error");
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Engine error");
       }
       return;
     }
@@ -291,10 +316,12 @@ export default function ReviewPage() {
     setLine(null);
     setVariation(explore);
     try {
-      const res = await analyzePosition(explore.fen, { depth: 16, movetime: 900 });
-      setVariation((v) => (v?.fen === explore.fen ? { ...explore, eval: res.eval, best: res.bestMove } : v));
+      const res = await analyzePosition(explore.fen, { depth: 16, movetime: 900, signal: controller.signal });
+      if (!controller.signal.aborted && !res.cancelled) {
+        setVariation((v) => (v?.fen === explore.fen ? { ...explore, eval: res.eval, best: res.bestMove } : v));
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Engine error");
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Engine error");
     }
   };
 

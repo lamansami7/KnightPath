@@ -7,7 +7,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --import ./tests/loader.mjs --test tests/unit.test.mjs tests/security.test.mjs tests/guest-merge.test.mjs tests/migrations.test.mjs",
+    "test": "node --experimental-transform-types --import ./tests/loader.mjs --test tests/unit.test.mjs tests/security.test.mjs tests/guest-merge.test.mjs tests/migrations.test.mjs tests/chess-rules.test.mjs tests/engine.test.mjs tests/online-and-persistence.test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:check": "drizzle-kit check",

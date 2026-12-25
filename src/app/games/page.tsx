@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
 import { Chips, Empty, ErrorState, PageTitle, Skeleton } from "@/components/ui";
 import { deleteJson, patchJson } from "@/lib/api-client";
+import { disposeEngine } from "@/lib/chess/engine";
 import { reviewGame } from "@/lib/chess/review";
 import { opponentOf, opponentRating, userResult, type GameRow } from "@/lib/types";
 
@@ -20,6 +21,12 @@ export default function GamesPage() {
   const [shown, setShown] = useState(50);
   const abort = useRef<AbortController | null>(null);
   const [running, setRunning] = useState(false);
+  useEffect(() => {
+    return () => {
+      abort.current?.abort();
+      disposeEngine("analysis");
+    };
+  }, []);
   const set = (patch: Partial<typeof INITIAL>) => { setF({ ...f, ...patch }); setShown(50); setSelected(new Set()); };
 
   const list = useMemo(() => {
@@ -60,6 +67,7 @@ export default function GamesPage() {
           signal: controller.signal,
           onProgress: (d, t) => setJob(`Game ${i + 1} of ${targets.length} · ${Math.round((d / t) * 100)}%`),
         });
+        if (controller.signal.aborted || review.cancelled) break;
         await patchJson(`/api/games/${targets[i].id}`, { analysis: review, accuracyWhite: review.accuracyWhite, accuracyBlack: review.accuracyBlack });
         await reload();
       }
