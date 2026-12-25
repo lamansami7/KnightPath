@@ -1,9 +1,9 @@
-import { randomBytes, scryptSync, createHash, timingSafeEqual } from "crypto";
+import { randomBytes, createHash } from "crypto";
 import { cookies, headers } from "next/headers";
 import { db } from "@/db";
 import { users, sessions } from "@/db/schema";
 import { mergeGuestData } from "@/lib/guest-merge";
-import { eq } from "drizzle-orm";
+import { eq, lt } from "drizzle-orm";
 
 export { MergeGuestError } from "@/lib/guest-merge";
 export type { MergeGuestResult } from "@/lib/guest-merge";
@@ -11,32 +11,23 @@ export type { MergeGuestResult } from "@/lib/guest-merge";
 export const SESSION_COOKIE = "kp_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 
-function hashPassword(password: string, salt?: string): { salt: string; hash: string } {
-  const s = salt ?? randomBytes(16).toString("hex");
-  const hash = scryptSync(password, s, 64).toString("hex");
-  return { salt: s, hash };
-}
-
-export function verifyPassword(password: string, stored: string): boolean {
-  const [salt, hash] = stored.split(":");
-  if (!salt || !hash) return false;
-  const { hash: attempt } = hashPassword(password, salt);
-  const a = Buffer.from(attempt, "hex");
-  const b = Buffer.from(hash, "hex");
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
-export function formatPasswordHash(password: string): string {
-  const { salt, hash } = hashPassword(password);
-  return `${salt}:${hash}`;
-}
+// Password hashing lives in @/lib/server/passwords (pure crypto, unit
+// testable without Next.js/database); re-exported here for existing callers.
+export { verifyPassword, formatPasswordHash, verifyPasswordDummy } from "@/lib/server/passwords";
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
 export async function createSession(userId: string): Promise<string> {
+  // Opportunistic housekeeping: drop expired sessions so the table cannot
+  // grow without bound for users who never return. Failure here must never
+  // block issuing a session.
+  try {
+    await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+  } catch {
+    /* ignore */
+  }
   const token = randomBytes(32).toString("hex");
   await db.insert(sessions).values({
     userId,
@@ -56,6 +47,17 @@ export async function createSession(userId: string): Promise<string> {
     partitioned: https,
   });
   return token;
+}
+
+/**
+ * Replace whatever session the current cookie points at with a fresh one
+ * for `userId`. Used on login/signup so a pre-authentication (e.g. guest,
+ * possibly attacker-planted) token can never become an authenticated
+ * session — the old token row is deleted before the new one is issued.
+ */
+export async function rotateSession(userId: string): Promise<string> {
+  await destroySession();
+  return createSession(userId);
 }
 
 export async function destroySession(): Promise<void> {

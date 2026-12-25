@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { exerciseProgress, puzzleAttempts, trainingLogs } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
+import { rateLimit, tooMany } from "@/lib/server/rate-limit";
+import { readJsonLimited } from "@/lib/server/validate";
 import { and, desc, eq } from "drizzle-orm";
 
 export async function GET() {
@@ -26,9 +28,17 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await req.json().catch(() => null);
+  const limit = rateLimit(`progress:${user.id}`, 180, 60_000);
+  if (!limit.ok) return tooMany(limit.retryAfter);
+  // Fields are validated/coerced below exactly as before; the cast only
+  // restores the static shape that `req.json()` used to provide implicitly.
+  const body = (await readJsonLimited(req, 65_536)) as {
+    kind: string; itemId: string; completed: boolean; score: number;
+    bestResult: string | null; theme: string | null; rating: number | null;
+    logTraining: boolean; minutes: number;
+  } | null;
   const kinds = ["puzzle", "lesson", "endgame", "opening", "review"];
-  if (!kinds.includes(body?.kind) || typeof body?.itemId !== "string" || !body.itemId || body.itemId.length > 100) {
+  if (!body || !kinds.includes(body.kind) || typeof body.itemId !== "string" || !body.itemId || body.itemId.length > 100) {
     return NextResponse.json({ error: "A valid kind and itemId are required." }, { status: 400 });
   }
   const existing = await db

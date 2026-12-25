@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Chess, validateFen } from "chess.js";
 
-const { rateLimit } = await import("@/lib/server/rate-limit");
+const { rateLimit, clientKey, rateLimitSize, MAX_RATE_LIMIT_KEYS } = await import("@/lib/server/rate-limit");
 const { sameOrigin, isUuid, isUsername, isHttpsUrl } = await import("@/lib/server/validate");
 const { replayPgn, splitPgnGames, classifyTimeControl, openingFromUrl } = await import("@/lib/chess/pgn");
 const { dailyPlan, streak } = await import("@/lib/training/plan");
@@ -25,10 +25,32 @@ test("rate limiter blocks after the limit and resets", () => {
   assert.equal(rateLimit("k", 2, 1000, 1001).ok, true);
 });
 
+test("rate limiter store is hard-bounded against distinct-key floods", () => {
+  // Attackers can mint arbitrary keys (e.g. forged forwarded-for values);
+  // the map must never grow past the cap.
+  for (let i = 0; i < MAX_RATE_LIMIT_KEYS + 500; i++) {
+    rateLimit(`flood:${i}`, 5, 60_000, 10_000);
+  }
+  assert.ok(rateLimitSize() <= MAX_RATE_LIMIT_KEYS, `size ${rateLimitSize()} exceeds cap`);
+});
+
+test("clientKey trusts the rightmost forwarded-for entry", () => {
+  // Earlier entries are client-supplied and forgeable; proxies append.
+  const req = new Request("https://app.test/api/auth/login", {
+    headers: { "x-forwarded-for": "spoofed, 203.0.113.9, 198.51.100.7" },
+  });
+  assert.equal(clientKey(req), "198.51.100.7");
+  const single = new Request("https://app.test/", { headers: { "x-forwarded-for": "203.0.113.9" } });
+  assert.equal(clientKey(single), "203.0.113.9");
+  const none = new Request("https://app.test/");
+  assert.equal(clientKey(none), "local");
+});
+
 test("request validation", () => {
   assert.equal(sameOrigin("https://app.test", ["app.test"]), true);
   assert.equal(sameOrigin("https://evil.test", ["app.test"]), false);
-  assert.equal(sameOrigin(null, ["app.test"]), true);
+  assert.equal(sameOrigin(null, ["app.test"]), false);
+  assert.equal(sameOrigin("", ["app.test"]), false);
   assert.equal(sameOrigin("null", ["app.test"]), false);
   assert.equal(isUuid("23ece952-62f3-4bb3-9ab1-8fb424d7da11"), true);
   assert.equal(isUuid("1 or 1=1"), false);

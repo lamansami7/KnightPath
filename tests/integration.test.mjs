@@ -10,7 +10,8 @@ function client(ip) {
   return async (path, { method = "GET", body, headers = {} } = {}) => {
     const res = await fetch(BASE + path, {
       method,
-      headers: { "Content-Type": "application/json", "x-forwarded-for": ip, cookie, ...headers },
+      // Browsers always send Origin on writes; the API requires it (CSRF).
+      headers: { "Content-Type": "application/json", "x-forwarded-for": ip, cookie, origin: BASE, ...headers },
       body: body ? JSON.stringify(body) : undefined,
     });
     const set = res.headers.getSetCookie().find((c) => c.startsWith("kp_session="));
@@ -39,6 +40,48 @@ test("guest sessions are separate", async () => {
 test("cross-site writes are blocked", async () => {
   const r = await alice("/api/games", { method: "POST", body: { pgn: PGN }, headers: { origin: "https://evil.example" } });
   assert.equal(r.status, 403);
+});
+
+test("writes without an Origin header are blocked", async () => {
+  // Node's fetch sends no Origin by default — exactly the traffic the proxy
+  // now rejects rather than trusts. The proxy runs before auth, so no
+  // cookie is needed to observe the 403.
+  const r = await fetch(BASE + "/api/games", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pgn: PGN }),
+  });
+  assert.equal(r.status, 403);
+});
+
+test("signup rotates the guest session token (fixation protection)", async () => {
+  const call = async (path, { method = "GET", body, cookie = "" } = {}) => {
+    const res = await fetch(BASE + path, {
+      method,
+      headers: { "Content-Type": "application/json", origin: BASE, ...(cookie ? { cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const set = res.headers.getSetCookie().find((c) => c.startsWith("kp_session="));
+    const text = await res.text();
+    let data = text;
+    try { data = JSON.parse(text); } catch {}
+    return { status: res.status, data, cookie: set ? set.split(";")[0] : "" };
+  };
+  const guest = await call("/api/auth/guest");
+  assert.ok(guest.cookie, "guest session cookie issued");
+  const email = `rot${run}@example.com`;
+  const signed = await call("/api/auth/signup", {
+    method: "POST",
+    body: { email, password: "password123" },
+    cookie: guest.cookie,
+  });
+  assert.equal(signed.status, 200);
+  assert.ok(signed.cookie && signed.cookie !== guest.cookie, "session token rotated on signup");
+  // The pre-signup (guest) token must no longer authenticate anyone.
+  const stale = await call("/api/auth/me", { cookie: guest.cookie });
+  assert.equal(stale.data.user, null);
+  const fresh = await call("/api/auth/me", { cookie: signed.cookie });
+  assert.equal(fresh.data.user.email, email);
 });
 
 test("PGN import, duplicate detection and export", async () => {

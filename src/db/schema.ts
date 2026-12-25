@@ -34,7 +34,12 @@ export const sessions = pgTable("sessions", {
   tokenHash: text("token_hash").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  // Every authenticated request looks a session up by token hash; without
+  // this index that is a sequential scan over all live sessions.
+  uniqueIndex("sessions_token_hash_unique").on(t.tokenHash),
+  index("sessions_expires_idx").on(t.expiresAt),
+]);
 
 export const gameSourceEnum = pgEnum("game_source", [
   "chesscom",

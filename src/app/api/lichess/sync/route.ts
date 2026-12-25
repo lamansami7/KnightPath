@@ -5,10 +5,15 @@ import { users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { importGames } from "@/lib/import";
 import { splitPgnGames } from "@/lib/chess/pgn";
+import { rateLimit, tooMany } from "@/lib/server/rate-limit";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "No session. Reload the page." }, { status: 401 });
+  // Each call fetches and imports up to 200 games from Lichess — throttle
+  // per account so it cannot be used as an unbounded work amplifier.
+  const limit = rateLimit(`lichess-sync:${user.id}`, 10, 60_000);
+  if (!limit.ok) return tooMany(limit.retryAfter);
   const body = await req.json().catch(() => ({}));
   const username = String(body.username ?? "").trim();
   const max = Math.min(200, Math.max(10, Number(body.max) || 50));
