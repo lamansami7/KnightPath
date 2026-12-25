@@ -126,6 +126,9 @@ CREATE TABLE online_games (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX puzzle_attempts_user_idx ON puzzle_attempts (user_id);
+CREATE INDEX training_logs_user_idx ON training_logs (user_id);
+CREATE INDEX saved_positions_user_idx ON saved_positions (user_id);
 `;
 
 async function setup() {

@@ -80,6 +80,84 @@ session-derived user id (no client-supplied ownership); `toSafeUser`
 never exposes the password hash; external fetches use fixed hosts with
 validated usernames (no SSRF); no open redirects.
 
+## Database migration system overhaul — 2026-12-25
+
+Goal: make KnightPath's database reliable, secure and maintainable for a future
+production release without touching existing accounts, chess data, auth or
+application behavior.
+
+### Findings (verified against the code, not assumed)
+
+| Severity | Finding | Resolution |
+|---|---|---|
+| High | No versioned migration history. The schema was applied with `drizzle-kit push`, which is non-idempotent, unversioned and not safe to repeat against a live database. | Introduced `migrations/` with SQL migrations + Drizzle journal/snapshots, applied with `drizzle-kit migrate`. |
+| High | Hardcoded credentials in source: `drizzle.config.json` contained a hardcoded local connection string with an embedded password. | Deleted `drizzle.config.json`; replaced with `drizzle.config.ts` that reads `DIRECT_URL`/`DATABASE_URL` from the environment (no secrets in source). |
+| High | No safe path for an existing database created via `push`. Running `db:migrate` against it would fail on the already-existing tables and leave no record of what is applied. | Added `scripts/db-baseline.mjs`, which verifies the live schema against each migration's snapshot and records the matching migrations as applied (with `--apply`) without ever running destructive DDL. |
+| Medium | Application and migration connections were not separated. Migrations were meant to use a *direct* connection, but nothing enforced it; Neon's pooled endpoint intermittently rejects DDL. | `drizzle.config.ts` prefers `DIRECT_URL` (direct) and falls back to `DATABASE_URL` (pooled) only when no direct URL is set. The app keeps using the pooled `DATABASE_URL`. |
+| Medium | Missing package scripts: `db:generate`, `db:migrate`, `db:check`, `db:baseline`. README referenced `npm run db:push` and `drizzle.config.ts`, neither of which existed as such. | Added `db:generate`, `db:migrate`, `db:check`, `db:baseline`, plus `db:push` and `db:studio` (the latter two clearly documented as dev/testing only). Fixed the README to match. |
+| Medium | `puzzle_attempts`, `training_logs` and `saved_positions` are queried by `user_id` on every dashboard/progress load, but had no index. Postgres does not auto-index foreign keys. | Added three additive, non-destructive indexes (`puzzle_attempts_user_idx`, `training_logs_user_idx`, `saved_positions_user_idx`) via migration `0001_add_user_id_indexes`. No constraint that could reject existing rows. |
+| Low | The health endpoint returned `{ ok: false }` with no error code on database outage. | `src/app/api/health/route.ts` now returns `{ ok: false, error: "database_unavailable" }` with HTTP 503, never echoing SQL errors, connection strings or credentials. |
+| Low | `src/db/index.ts` created a pool with no size/timeout limits and no error handler; an idle connection error could crash the process. | Added conservative `max`/timeout limits (env-overridable) and a pool `error` handler that logs without leaking details. |
+
+### Schema integrity review (no rejections introduced)
+
+All eight tables and both enums were reviewed for primary keys, foreign keys,
+unique constraints, indexes, nullability, defaults, timestamp handling, ownership
+and cascade behavior:
+
+- Every user-owned table (`sessions`, `games`, `puzzle_attempts`,
+  `exercise_progress`, `training_logs`, `saved_positions`, `online_games`) has a
+  `user_id` FK with `ON DELETE CASCADE`, so deleting a user removes their data.
+- Unique constraints are correct and NULL-safe: `users.email` (guests have NULL
+  emails), `games(user_id, external_id)` (NULL external_id is not treated as a
+  duplicate), `sessions.token_hash`, `online_games.code`,
+  `exercise_progress(user_id, kind, item_id)`. The guest-merge logic already
+  relies on these and was not changed.
+- `created_at`/`updated_at` use `timestamptz` with `now()` defaults throughout.
+- No constraint was added that could reject a valid existing row. The only schema
+  change is three new indexes (additive).
+
+### Migration architecture
+
+- `drizzle.config.ts` — TypeScript config, reads `DIRECT_URL`/`DATABASE_URL` from
+  the environment, pins the ledger to `drizzle.__drizzle_migrations`.
+- `migrations/0000_initial_schema.sql` — the full current schema, generated from
+  `src/db/schema.ts` (NOT hand-written), so it exactly matches the application.
+- `migrations/0001_add_user_id_indexes.sql` — the three additive indexes.
+- `migrations/meta/` — Drizzle journal (`_journal.json`) and per-migration
+  snapshots, which `drizzle-kit check` and `db:baseline` rely on.
+- `scripts/db-baseline.mjs` — safe existing-database baseline (verify-then-record).
+- Migrations are **never** run by `dev`/`build`/`start`; they are an explicit
+  operation only. Each migration runs in its own transaction and is recorded only
+  on success, so a failure cannot leave the database in an undocumented partial
+  state.
+- The ledger hash is the sha256 of the SQL file and ordering uses the journal
+  `when` timestamp — the same contract `drizzle-kit migrate`, the pglite
+  migrator, and `db:baseline` all honor — so a fresh DB, a baselined DB, and the
+  tests all agree on what "applied" means.
+
+### Tests
+
+`tests/migrations.test.mjs` runs entirely against an isolated in-memory Postgres
+(PGlite). It needs no Neon connection and never touches user data; it covers:
+(1) a fresh DB reaches the expected schema, (2) migrations apply in order, (3)
+already-applied migrations are not re-applied, (4) failed migrations report
+errors and leave no partial schema, (5–7) users/games/PGN/exercise progress
+survive a non-destructive upgrade, (8) foreign keys still enforce and cascade,
+(9) unique constraints behave, (10) the applied schema matches the Drizzle
+schema the app uses, plus a guard that no migration contains destructive SQL.
+
+### Known limitations
+
+- `db:baseline` and `db:migrate` require a real PostgreSQL server; the PGlite
+  tests validate the migration *files and workflow*, not a live Neon run. A live
+  dry-run (`db:baseline` without `--apply`) is the recommended pre-apply check.
+- Migrations applied with `drizzle-kit push` in the past left no ledger; such
+  databases must be baselined once (see README) before `db:migrate` is used.
+- Some PostgreSQL DDL (e.g. `ALTER TYPE ... ADD VALUE`) cannot run inside a
+  transaction; future migrations using it need an explicit maintenance step and
+  are flagged by `db:check`.
+
 ## Known limitations
 
 - Rate limits are held in memory, per server instance. The client key uses
