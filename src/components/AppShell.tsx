@@ -22,8 +22,12 @@ const MOBILE: [string, string, IconName][] = [["Home", "/", "home"], ["Play", "/
 function Logo({ mini }: { mini?: boolean }) {
   return (
     <Link href="/" className="flex items-center gap-1.5 rounded-lg" aria-label="KnightPath home">
+      {/* suppressHydrationWarning: image-handling browser extensions (e.g. Retrivr)
+          inject attributes such as `rtrvr-ls` into <img> elements before hydration,
+          which React reports as a mismatch. Verified not an app defect — see
+          docs/hydration-investigation.md. Scoped to this element only. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/pieces/neo/wN.svg" alt="" className="w-9 h-9 shrink-0" />
+      <img src="/pieces/neo/wN.svg" alt="" className="w-9 h-9 shrink-0" suppressHydrationWarning />
       {!mini && <span className="text-[21px] font-black tracking-tight text-sidebar-ink">Knight<span className="text-sidebar-active">Path</span></span>}
     </Link>
   );
