@@ -2,7 +2,11 @@ import { randomBytes, scryptSync, createHash, timingSafeEqual } from "crypto";
 import { cookies, headers } from "next/headers";
 import { db } from "@/db";
 import { users, sessions } from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { mergeGuestData } from "@/lib/guest-merge";
+import { eq } from "drizzle-orm";
+
+export { MergeGuestError } from "@/lib/guest-merge";
+export type { MergeGuestResult } from "@/lib/guest-merge";
 
 export const SESSION_COOKIE = "kp_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
@@ -103,11 +107,7 @@ export async function ensureGuestSession() {
 
 /** Move a guest's saved data into an existing account after login. */
 export async function mergeGuestInto(guestId: string, userId: string) {
-  await db.execute(sql`update games g set user_id = ${userId} where user_id = ${guestId}
-    and not exists (select 1 from games x where x.user_id = ${userId} and x.external_id = g.external_id)`);
-  await db.execute(sql`update puzzle_attempts set user_id = ${userId} where user_id = ${guestId}`);
-  await db.execute(sql`update training_logs set user_id = ${userId} where user_id = ${guestId}`);
-  await db.execute(sql`update saved_positions set user_id = ${userId} where user_id = ${guestId}`);
+  return mergeGuestData(db, guestId, userId);
 }
 
 export type SafeUser = {
