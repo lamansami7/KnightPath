@@ -36,7 +36,7 @@ export function BarChart({ data, height = 90 }: { data: { label: string; value: 
 export function Donut({ wins, draws, losses, size = 120 }: { wins: number; draws: number; losses: number; size?: number }) {
   const total = wins + draws + losses;
   if (!total) return null;
-  const parts = [[wins, "#81b64c"], [draws, "#8b93a7"], [losses, "#ff6b5e"]] as const;
+  const parts = [[wins, "var(--success)"], [draws, "var(--draw)"], [losses, "var(--danger)"]] as const;
   return (
     <svg viewBox="0 0 42 42" style={{ width: size, height: size }} className="-rotate-90 shrink-0" role="img" aria-label={`${wins} wins, ${draws} draws, ${losses} losses`}>
       {parts.map(([n, color], i) => {

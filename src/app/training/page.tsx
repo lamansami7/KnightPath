@@ -14,8 +14,8 @@ import { MASTERED, buildQueue } from "@/lib/training/queue";
 
 export default function TrainingPage() {
   const { user } = useAccount();
-  const { games, loading, error } = useGames(true);
-  const { progress, logs, loaded, reload } = useProgress();
+  const { games, loading, error, reload: reloadGames } = useGames(true);
+  const { progress, logs, loaded, error: progressError, reload } = useProgress();
   const [focus, setFocus] = useState("all");
   const [session, setSession] = useState(0);
 
@@ -40,7 +40,7 @@ export default function TrainingPage() {
   return (
     <div className="space-y-4">
       <PageTitle title="Personalized training" sub="Built from the mistakes in your own reviewed games. It adapts as you play and solve." />
-      {error && <ErrorState message={error} />}
+      {(error || progressError) && <ErrorState message={error || progressError} onRetry={() => { if (error) void reloadGames(); if (progressError) reload(); }} />}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className="panel p-4">
@@ -71,9 +71,9 @@ export default function TrainingPage() {
         </section>
       </div>
 
-      {loading ? (
-        <Skeleton />
-      ) : !drills.length ? (
+      {loading || !loaded ? (
+        <div className="panel p-4" aria-busy="true"><p className="text-sm font-bold text-muted mb-3" role="status">Loading training data…</p><Skeleton rows={3} /></div>
+      ) : error || progressError ? null : !drills.length ? (
         <Empty icon="🔍" title="No reviewed mistakes yet" href="/games" action="Review games">
           Open My Games and use “Analyze all unreviewed”. Your mistakes then appear here as exercises.
         </Empty>
@@ -84,7 +84,7 @@ export default function TrainingPage() {
               <h2 className="font-extrabold text-lg">{weakness ? `Drill: ${weakness.name}` : "Your training queue"}</h2>
               <div className="flex gap-3 text-sm font-bold">
                 {weakness && <button className="text-gold" onClick={() => setFocus("all")}>Back to queue</button>}
-                <button className="text-muted hover:text-ink" onClick={() => { reload(); setSession(session + 1); }}>Refresh queue</button>
+                <button type="button" className="text-muted hover:text-ink" onClick={() => { void reloadGames(); reload(); setSession(session + 1); }}>Refresh queue</button>
               </div>
             </div>
             {frozen.items.length ? (
@@ -104,7 +104,7 @@ export default function TrainingPage() {
                 <article key={w.id} className="rounded-lg bg-panel2 p-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-extrabold">{w.name}</h3>
-                    <span className={`text-xs font-bold rounded px-2 py-0.5 ${w.severity === "High" ? "bg-danger text-white" : w.severity === "Medium" ? "bg-gold text-black" : "bg-panel3"}`}>{w.severity}</span>
+                    <span className={`text-xs font-bold rounded px-2 py-0.5 ${w.severity === "High" ? "bg-danger text-on-danger" : w.severity === "Medium" ? "bg-gold text-accent-ink" : "bg-panel3"}`}>{w.severity}</span>
                   </div>
                   <p className="text-xs text-muted">{w.category} · {w.count} times in {w.games} games · {w.trend}</p>
                   <p className="text-sm mt-1.5">{w.description} <span className="text-muted">{w.advice}</span></p>

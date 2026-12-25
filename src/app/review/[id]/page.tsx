@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Chess } from "chess.js";
 import Board, { type Arrow, type Badge } from "@/components/Board";
-import { BoardLayout, Captured, ClassIcon, Empty, PlayerStrip } from "@/components/ui";
+import { BoardLayout, Bubble, Captured, ClassIcon, Empty, ErrorState, PlayerStrip, Progress, Skeleton } from "@/components/ui";
 import EngineLines from "@/components/review/EngineLines";
 import MoveList from "@/components/review/MoveList";
 import Summary from "@/components/review/Summary";
@@ -199,8 +199,8 @@ export default function ReviewPage() {
     if (prefs.speak && move && !auto) say(`${move.san} ${PHRASE[move.cls]}. ${move.text}`);
   }, [ply, prefs.speak]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (loadError) return <Empty icon="⚠️" title={loadError} href="/games" action="Back to My Games" />;
-  if (!game) return <div className="panel h-96 animate-pulse" />;
+  if (loadError) return <div className="space-y-4"><ErrorState message={loadError} /><Link href="/games" className="btn btn-gray">Back to My Games</Link></div>;
+  if (!game) return <div className="panel p-4" aria-busy="true"><p className="text-sm font-bold text-muted mb-3" role="status">Loading game…</p><Skeleton rows={5} /></div>;
   if (!replay) return <Empty icon="⚠️" title="This game has no readable moves." href="/games" action="Back to My Games" />;
 
   const userSide = game.userColor === "b" ? "b" : "w";
@@ -313,8 +313,8 @@ export default function ReviewPage() {
 
   const whiteShare = currentEval ? (currentEval.mate != null ? winChance(currentEval) : Math.max(3, Math.min(97, winChance(currentEval)))) : 50;
   const bar = (
-    <div className={`w-6 shrink-0 rounded-[3px] overflow-hidden bg-[#403d39] flex ${orientation === "w" ? "flex-col-reverse" : "flex-col"} relative`}>
-      <div className="bg-[#f9f9f9] transition-all duration-700 ease-out" style={{ height: `${whiteShare}%` }} />
+    <div className={`w-6 shrink-0 rounded-[3px] overflow-hidden bg-bubble-dark flex ${orientation === "w" ? "flex-col-reverse" : "flex-col"} relative`}>
+      <div className="bg-surface transition-all duration-700 ease-out" style={{ height: `${whiteShare}%` }} />
       {currentEval && (
         <span className={`absolute inset-x-0 text-center text-[9px] font-extrabold ${(currentEval.cp >= 0) === (orientation === "w") ? "bottom-1" : "top-1"} ${currentEval.cp >= 0 ? "text-black" : "text-white"}`}>
           {formatEval(currentEval).replace(/^\+/, "").replace(/(\.\d)\d$/, "$1")}
@@ -385,10 +385,10 @@ export default function ReviewPage() {
         <p className="text-4xl font-black">{Math.round((progress.done / progress.total) * 100)}%</p>
         <p className="font-bold mt-1">Stockfish is analyzing your game…</p>
         <p className="text-xs text-muted">{progress.done} of {progress.total} positions · {reviewWorkers()} engine{reviewWorkers() > 1 ? "s" : ""} working in parallel</p>
-        <div className="mt-4 h-3 rounded-full bg-panel3 overflow-hidden"><div className="h-full bg-[#81b64c] transition-all duration-300" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
-        <div className="mt-4 flex items-end gap-px h-20 rounded bg-[#403d39] overflow-hidden">
+        <div className="mt-4"><Progress value={progress.done} max={progress.total} label="Analysis progress" tone="success" /></div>
+        <div className="mt-4 flex items-end gap-px h-20 rounded bg-bubble-dark overflow-hidden">
           {replay.fens.map((_, i) => (
-            <div key={i} className="flex-1 bg-[#f4f3f2] transition-all duration-500" style={{ height: progress.evals[i] ? `${winChance(progress.evals[i]!)}%` : "0%" }} />
+            <div key={i} className="flex-1 bg-surface transition-all duration-500" style={{ height: progress.evals[i] ? `${winChance(progress.evals[i]!)}%` : "0%" }} />
           ))}
         </div>
         <p className="text-xs text-muted mt-3">Moves are rated once every position has been analyzed.</p>
@@ -397,7 +397,7 @@ export default function ReviewPage() {
   ) : (
     <>
       {header}
-      {error && <p className="panel p-3 text-sm text-danger">{error} <button className="underline font-bold" onClick={() => run(game, speed)}>Try again</button></p>}
+      {error && <div className="panel p-3 text-sm text-danger" role="alert">{error} <button type="button" className="underline font-bold" onClick={() => run(game, speed)}>Try again</button></div>}
 
       {line ? (
         <div className="panel p-4 pop">
@@ -421,17 +421,17 @@ export default function ReviewPage() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/bots/rosa.jpg" alt="Coach" className="rounded" />
             </span>
-            <div key={`${ply}${showBest}${!!retry}`} className="relative flex-1 rounded-xl rounded-tl-none bg-white text-[#262421] p-3 pop">
+            <Bubble key={`${ply}${showBest}${!!retry}`} tone="light" tail live className="relative flex-1 p-3 pop">
               <div className="flex items-center gap-2">
                 <ClassIcon cls={retry ? "best" : move.cls} size={26} />
                 <p className="font-extrabold flex-1">{retry ? "Find a better move" : showBest ? `Best was ${move.bestSan}` : `${move.san} ${PHRASE[move.cls]}`}</p>
-                <span className={`rounded px-1.5 py-0.5 text-xs font-extrabold ${move.after.cp >= 0 ? "bg-[#eee] text-black" : "bg-[#403d39] text-white"}`}>{formatEval(move.after)}</span>
+                <span className={`rounded px-1.5 py-0.5 text-xs font-extrabold ${move.after.cp >= 0 ? "bg-surface text-surface-ink" : "bg-bubble-dark text-surface"}`}>{formatEval(move.after)}</span>
               </div>
-              {compare && <p className="text-xs mt-2 font-bold"><span className="text-[#c77d06]">Orange: {move.san}</span> · <span className="text-[#4c7a26]">Green: {move.bestSan}</span></p>}
+              {compare && <p className="text-xs mt-2 font-bold"><span className="text-warning-ink">Orange: {move.san}</span> · <span className="text-success-ink">Green: {move.bestSan}</span></p>}
               <p className="text-sm mt-2 leading-relaxed">{retry ? retry.message || "Play your move on the board." : showBest ? `The line runs ${move.bestLine.join(" ")}.` : move.text}</p>
-              {!retry && !showBest && BAD.includes(move.cls) && <p className="text-xs mt-2 text-[#6b6966]"><b>Next time:</b> {move.tip}</p>}
-              <button className="absolute right-2 bottom-1 text-sm opacity-50 hover:opacity-100" onClick={() => say(`${move.san} ${PHRASE[move.cls]}. ${move.text}`)} aria-label="Read aloud">🔊</button>
-            </div>
+              {!retry && !showBest && BAD.includes(move.cls) && <p className="text-xs mt-2 text-surface-ink/70"><b>Next time:</b> {move.tip}</p>}
+              <button type="button" className="absolute right-2 bottom-1 min-w-9 min-h-9 text-sm opacity-50 hover:opacity-100" onClick={() => say(`${move.san} ${PHRASE[move.cls]}. ${move.text}`)} aria-label="Read aloud">🔊</button>
+            </Bubble>
           </div>
           <div className="mt-3 grid grid-cols-3 gap-1.5 text-sm">
             <button className="btn btn-gray !px-1" disabled={!move.bestUci} onClick={() => { setRetry(null); setCompare(false); setShowBest(!showBest); }}>★ {showBest ? "Hide" : "Best"}</button>
@@ -448,7 +448,7 @@ export default function ReviewPage() {
         <div className="panel p-3 flex gap-2 items-start rise">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/bots/rosa.jpg" alt="Coach" className="w-12 h-12 rounded-lg" />
-          <p className="flex-1 rounded-xl rounded-tl-none bg-white text-[#262421] p-3 text-sm font-bold">{ply === 0 ? headline(review, userSide, game.result) : "Choose a move to see the coach's comments."}</p>
+          <Bubble tone="light" tail live className="flex-1 text-sm font-bold">{ply === 0 ? headline(review, userSide, game.result) : "Choose a move to see the coach's comments."}</Bubble>
         </div>
       ) : null}
 

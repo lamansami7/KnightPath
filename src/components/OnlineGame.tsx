@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import Link from "next/link";
 import { Chess } from "chess.js";
 import Board from "./Board";
-import { BoardLayout, Captured, Chips, PlayerStrip } from "./ui";
+import { BoardLayout, Captured, Chips, Clock, MoveHistory, PlayerStrip, Skeleton } from "./ui";
 import { getJson, postJson } from "@/lib/api-client";
 import { START_FEN } from "@/lib/chess/pgn";
 
@@ -38,6 +38,8 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
   const [tc, setTc] = useState("10+0");
   const [code, setCode] = useState(invite ?? "");
   const [msg, setMsg] = useState("");
+  const [notice, setNotice] = useState("");
+  const [lobbyLoading, setLobbyLoading] = useState(true);
   const [clockNow, setClockNow] = useState(0);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -50,8 +52,11 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
       const r = await getJson<{ open: Row[]; mine: Row[] }>("/api/online");
       setOpen(r.open);
       setMine(r.mine);
+      setMsg("");
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not load games.");
+    } finally {
+      setLobbyLoading(false);
     }
   }, []);
   const fail = (e: unknown) => setMsg(e instanceof Error ? e.message : "Something went wrong.");
@@ -59,6 +64,7 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
   const load = useCallback(async (c: string) => show(await getJson<Reply>(`/api/online/${c}`)), [show]);
   const act = async (c: string, action: string, extra?: object) => {
     setMsg("");
+    setNotice("");
     try {
       show(await postJson<Reply>(`/api/online/${c}`, { action, ...extra }));
     } catch (e) {
@@ -128,9 +134,12 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
     const s = Math.max(0, Math.ceil(ms / 1000));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   };
-  const strip = (color: "w" | "b") => (
-    <PlayerStrip extra={<Captured fen={game?.fen ?? START_FEN} color={color} />} name={(color === "w" ? game?.whiteName : game?.blackName) ?? "Opponent"} right={game && <span className="rounded bg-panel px-3 py-1.5 text-xl font-extrabold font-mono">{remaining(color)}</span>} />
-  );
+  const strip = (color: "w" | "b") => {
+    const active = game?.status === "active" && game.fen.split(" ")[1] === color;
+    const time = remaining(color);
+    const low = active && time.startsWith("0:") && Number(time.slice(2)) < 20;
+    return <PlayerStrip color={color} active={active} extra={<Captured fen={game?.fen ?? START_FEN} color={color} />} name={(color === "w" ? game?.whiteName : game?.blackName) ?? "Opponent"} right={game && <Clock value={time} label={`${color === "w" ? "White" : "Black"} clock`} active={active} low={low} className="text-xl" />} />;
+  };
 
   const review = async () => {
     if (!game) return;
@@ -151,7 +160,8 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
   const side = (
     <>
       {tabs}
-      {msg && <p className="panel p-3 text-sm text-danger">{msg}</p>}
+      {msg && <p className="panel p-3 text-sm text-danger" role="alert">{msg}</p>}
+      {notice && <p className="panel p-3 text-sm text-success" role="status">{notice}</p>}
       {game ? (
         <>
           <div className="panel p-4">
@@ -161,13 +171,13 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
             {game.status === "waiting" && (
               <>
                 <p className="text-sm text-muted mt-1">Invite a friend with code <b className="text-ink font-mono">{game.code}</b></p>
-                <button className="btn btn-gray w-full mt-3" onClick={() => navigator.clipboard.writeText(`${location.origin}/play?join=${game.code}`).then(() => setMsg("Invite link copied.")).catch(() => setMsg(`${location.origin}/play?join=${game.code}`))}>Copy invite link</button>
+                <button type="button" className="btn btn-gray w-full mt-3" onClick={() => { setMsg(""); setNotice(""); navigator.clipboard.writeText(`${location.origin}/play?join=${game.code}`).then(() => setNotice("Invite link copied.")).catch(() => setMsg(`${location.origin}/play?join=${game.code}`)); }}>Copy invite link</button>
                 <button className="btn btn-gray w-full mt-2" onClick={() => act(game.code, "cancel")}>Cancel game</button>
               </>
             )}
             {game.status === "active" && (
               <div className="grid grid-cols-2 gap-2 mt-3">
-                <button className={`btn ${confirming ? "!bg-[#fa412d] text-white" : "btn-gray"}`} onClick={() => { if (!confirming) return setConfirming(true); setConfirming(false); void act(game.code, "resign"); }} onBlur={() => setConfirming(false)}>{confirming ? "Sure?" : "🏳 Resign"}</button>
+                <button className={`btn ${confirming ? "!bg-danger text-on-danger" : "btn-gray"}`} onClick={() => { if (!confirming) return setConfirming(true); setConfirming(false); void act(game.code, "resign"); }} onBlur={() => setConfirming(false)}>{confirming ? "Sure?" : "🏳 Resign"}</button>
                 {drawOffered ? (
                   <>
                     <button className="btn btn-gold" onClick={() => act(game.code, "draw-accept")}>Accept draw</button>
@@ -186,7 +196,10 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
               </div>
             )}
           </div>
-          <div className="panel p-3 text-sm font-bold max-h-48 overflow-y-auto">{moves.map((m, i) => `${i % 2 === 0 ? `${i / 2 + 1}. ` : ""}${m}`).join("  ") || "No moves yet."}</div>
+          <div className="panel p-3 text-sm font-bold max-h-48 overflow-y-auto">
+            <h2 className="px-2 pb-2 text-xs font-extrabold uppercase tracking-wider text-muted">Move history</h2>
+            <MoveHistory moves={moves} empty="No moves yet." />
+          </div>
         </>
       ) : (
         <>
@@ -195,14 +208,14 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
             <button className="btn btn-gold btn-lg w-full" onClick={quickMatch}>Quick match</button>
             <button className="btn btn-gray w-full" onClick={create}>Create a game for a friend</button>
             <div className="flex gap-2">
-              <input className="input font-mono uppercase" placeholder="Invite code" value={code} onChange={(e) => setCode(e.target.value)} />
+              <input className="input font-mono uppercase" placeholder="Invite code" aria-label="Invite code" value={code} onChange={(e) => setCode(e.target.value)} />
               <button className="btn btn-gray" disabled={!code.trim()} onClick={() => act(code.trim().toUpperCase(), "join")}>Join</button>
             </div>
             <p className="text-xs text-muted">Opponents are real people using this KnightPath site. If nobody is waiting, send the invite link to a friend or play a bot.</p>
           </div>
           <div className="panel p-4">
             <h2 className="font-extrabold">Open games</h2>
-            {!open.length && <p className="text-sm text-muted mt-1">Nobody is waiting right now.</p>}
+            {lobbyLoading ? <div className="mt-2" aria-busy="true"><Skeleton rows={2} /></div> : !open.length && <p className="text-sm text-muted mt-1">Nobody is waiting right now.</p>}
             {open.map((g) => (
               <div key={g.id} className="flex justify-between items-center mt-2 text-sm">
                 <b>{g.whiteName} · {g.timeControl}</b>

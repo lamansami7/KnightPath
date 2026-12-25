@@ -18,11 +18,11 @@ export default function ConnectPage() {
       <PageTitle title="Connect Chess.com" sub="Only your public games are read, through the official Chess.com API. No password is ever needed." />
 
       <section className="panel p-5 flex flex-wrap items-center gap-4">
-        <span className={`w-3 h-3 rounded-full ${user?.chesscomUsername ? "bg-green" : "bg-muted"}`} />
+        <span aria-hidden="true" className={`w-3 h-3 rounded-full ${user?.chesscomUsername ? "bg-success" : "bg-muted"}`} />
         <div className="flex-1 min-w-48">
           <p className="font-extrabold">{user?.chesscomUsername ? `Connected as ${user.chesscomUsername}` : "Not connected"}</p>
           <p className="text-sm text-muted">{syncing ? "Synchronizing…" : user?.lastSyncAt ? `Last synchronized ${timeAgo(user.lastSyncAt)}` : "Not synchronized yet"}</p>
-          {syncError && <p className="text-sm text-danger">{syncError}</p>}
+          {syncError && <p className="text-sm text-danger" role="alert">{syncError}</p>}
         </div>
         {user?.chesscomUsername && (
           <>

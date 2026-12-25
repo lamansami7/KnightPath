@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { postJson } from "@/lib/api-client";
 
@@ -10,7 +10,8 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const submit = async () => {
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
     setBusy(true);
     setError("");
     try {
@@ -24,16 +25,16 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="max-w-md mx-auto animate-fade-up">
-      <div className="panel p-8">
-        <h1 className="text-2xl font-bold">Welcome back</h1>
+    <div className="max-w-md mx-auto rise">
+      <div className="panel p-5 sm:p-8">
+        <h1 className="text-2xl font-extrabold">Welcome back</h1>
         <p className="text-muted text-sm mt-1">Log in to sync your games, analyses, and training.</p>
-        <div className="space-y-3 mt-6">
-          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email" className="input" />
-          <input value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} type="password" placeholder="Password" className="input" />
-          {error && <p className="text-sm text-danger">{error}</p>}
-          <button onClick={submit} disabled={busy} className="btn btn-gold btn-lg w-full">{busy ? "Logging in…" : "Log in"}</button>
-        </div>
+        <form className="space-y-4 mt-6" onSubmit={(e) => void submit(e)}>
+          <label className="block text-sm font-bold">Email<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" required placeholder="you@example.com" className="input mt-1" /></label>
+          <label className="block text-sm font-bold">Password<input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="current-password" required placeholder="Your password" className="input mt-1" /></label>
+          {error && <p className="text-sm text-danger" role="alert">{error}</p>}
+          <button type="submit" disabled={busy} className="btn btn-gold btn-lg w-full">{busy ? "Logging in…" : "Log in"}</button>
+        </form>
         <p className="text-sm text-muted mt-4 text-center">
           New to KnightPath? <Link href="/auth/signup" className="text-gold font-semibold">Create a free account</Link>
         </p>

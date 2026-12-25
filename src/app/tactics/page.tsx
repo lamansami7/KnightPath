@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import Board, { Piece, type Arrow } from "@/components/Board";
-import { BoardLayout, Chips, CountUp } from "@/components/ui";
+import { BoardLayout, Bubble, Chips, CountUp } from "@/components/ui";
 import { useGames } from "@/components/account";
 import { getJson, postJson } from "@/lib/api-client";
 import { PUZZLES, THEMES, type Puzzle } from "@/lib/chess/puzzles";
@@ -177,7 +177,7 @@ function Trainer() {
                 <p className="text-xs font-bold text-muted">Puzzle rating</p>
                 <p className="flex items-center gap-2 text-4xl font-black">
                   <CountUp value={rating} />
-                  {delta !== null && <span className={`rounded-md px-1.5 py-0.5 text-sm text-white pop ${delta >= 0 ? "bg-[#81b64c]" : "bg-[#fa412d]"}`}>{delta >= 0 ? `+${delta}` : delta}</span>}
+                  {delta !== null && <span className={`rounded-md px-1.5 py-0.5 text-sm pop ${delta >= 0 ? "bg-success text-on-success" : "bg-danger text-on-danger"}`}>{delta >= 0 ? `+${delta}` : delta}</span>}
                 </p>
               </div>
               <div className="text-right text-sm font-bold">
@@ -187,13 +187,13 @@ function Trainer() {
             </div>
             <div className="mt-3 flex flex-wrap gap-1" aria-label="Recent results">
               {history.slice(0, 14).reverse().map((h, i) => (
-                <span key={`${h.puzzleId}${i}`} className={`w-6 h-6 rounded flex items-center justify-center text-xs font-black text-white ${h.solved ? "bg-[#81b64c]" : "bg-[#fa412d]"}`}>{h.solved ? "✓" : "✕"}</span>
+                <span key={`${h.puzzleId}${i}`} className={`w-6 h-6 rounded flex items-center justify-center text-xs font-black ${h.solved ? "bg-success text-on-success" : "bg-danger text-on-danger"}`}>{h.solved ? "✓" : "✕"}</span>
               ))}
             </div>
           </div>
           {puzzle ? (
             <div className="panel p-4">
-              <div key={state === "setup" ? "solve" : state} className={`flex items-center gap-3 rounded-lg p-3 pop ${state === "solved" ? "bg-[#81b64c] text-white" : state === "wrong" ? "bg-[#fa412d] text-white" : "bg-white text-[#262421]"}`}>
+              <Bubble key={state === "setup" ? "solve" : state} tone={state === "solved" ? "success" : state === "wrong" ? "danger" : "light"} live className="flex items-center gap-3 pop">
                 <span className="w-12 h-12 shrink-0 flex items-center justify-center text-3xl font-black">
                   {state === "solved" ? "✓" : state === "wrong" ? "✕" : <Piece code={`${userColor}K`} className="w-12 h-12" />}
                 </span>
@@ -201,7 +201,7 @@ function Trainer() {
                   <span className="block text-lg font-black">{state === "solved" ? (shown ? "Solution" : "Solved!") : state === "wrong" ? "That's not it" : "Your turn"}</span>
                   <span className="block text-sm">{state === "solved" ? (shown ? "Study the idea, then try the next one." : "Nicely calculated.") : state === "wrong" ? "Try another move." : `Find the best move for ${userColor === "w" ? "White" : "Black"}.`}</span>
                 </span>
-              </div>
+              </Bubble>
               <p className="text-sm text-muted mt-2">Puzzle rating {puzzle.rating}{state === "solved" && ` · ${puzzle.themes.map((t) => THEMES[t]).join(", ")}`}</p>
               {explanation.length > 0 && (
                 <ol className="mt-2 space-y-1 rounded-lg bg-panel2 p-3 text-sm page-enter">
@@ -233,7 +233,7 @@ function Trainer() {
                 const p = PUZZLES.find((x) => x.id === h.puzzleId);
                 return p && (
                   <button key={h.puzzleId} onClick={() => { replayId.current = p.id; load(); }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-panel2">
-                    <span className={h.solved ? "text-green" : "text-danger"}>{h.solved ? "✓" : "✕"}</span>
+                    <span className={h.solved ? "text-success" : "text-danger"}>{h.solved ? "✓" : "✕"}</span>
                     <span className="flex-1 text-left font-bold">{THEMES[p.themes[0]]}</span>
                     <span className="text-muted">{p.rating}</span>
                     <span className="text-gold font-bold">Replay</span>

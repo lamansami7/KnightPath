@@ -7,7 +7,7 @@ export default function MoveList({ boxRef, replayMoves, review, ply, go }: { box
     if (n > replayMoves.length) return <span />;
     const cls = review.moves[n - 1].cls;
     return (
-      <button data-ply={n} onClick={() => go(n)} className={`flex items-center gap-1.5 rounded px-2 py-1 text-left font-bold ${ply === n ? "bg-panel3" : "hover:bg-panel2"}`}>
+      <button type="button" data-ply={n} aria-current={ply === n ? "step" : undefined} onClick={() => go(n)} className={`flex items-center gap-1.5 rounded px-2 py-1 min-h-9 text-left font-bold ${ply === n ? "bg-panel3 text-gold-hi" : "hover:bg-panel2"}`}>
         <ClassIcon cls={cls} size={16} />
         <span style={BAD.includes(cls) || cls === "brilliant" || cls === "great" ? { color: CLASSES[cls].color } : undefined}><San san={replayMoves[n - 1].san} color={n % 2 ? "w" : "b"} /></span>
       </button>
