@@ -1,6 +1,8 @@
 import { Chess, type Square } from "chess.js";
 import { analyzePosition, disposeEngine, reviewWorkers, winChance, type Analysis, type Eval } from "./engine";
 import { lineToSan, replayPgn } from "./pgn";
+import { applyLegalMove, validateLegalFen } from "./rules";
+import { isValidReviewShape } from "./game-state";
 import { bookPlies } from "./openings";
 import { NAME, VALUE, bestCapture, createsPin, exchangeGain, forkTargets, passTurn } from "./tactics";
 
@@ -48,15 +50,19 @@ export interface Review {
   accuracyWhite: number;
   accuracyBlack: number;
   depth: number;
+  cancelled?: boolean;
 }
 
 export function isReview(x: unknown): x is Review {
-  return !!x && (x as Review).version === 2;
+  return isValidReviewShape(x);
 }
 
 export function countClasses(review: Review, color: "w" | "b"): Record<Classification, number> {
   const out = Object.fromEntries(Object.keys(CLASSES).map((k) => [k, 0])) as Record<Classification, number>;
-  for (const m of review.moves) if (m.color === color) out[m.cls]++;
+  if (!review || !Array.isArray(review.moves)) return out;
+  for (const m of review.moves) {
+    if (m && m.color === color && m.cls in out) out[m.cls]++;
+  }
   return out;
 }
 
@@ -70,16 +76,27 @@ function accuracy(losses: number[]): number {
 
 /** Material (in pawns) the other side gains over a line. */
 function materialLost(fen: string, line: string[], color: "w" | "b"): number {
-  const chess = new Chess(fen);
+  const check = validateLegalFen(fen);
+  if (!check.ok) return 0;
+  const chess = check.chess;
   const balance = () => chess.board().flat().reduce((sum, p) => (p && p.type !== "k" ? sum + (p.color === color ? VALUE[p.type] : -VALUE[p.type]) : sum), 0);
   const before = balance();
   // Stop after a reply from the mover so half-finished exchanges are not counted.
-  for (const san of line.slice(0, line.length - (line.length % 2))) chess.move(san);
+  const moves = line.slice(0, line.length - (line.length % 2));
+  for (const san of moves) {
+    try {
+      chess.move(san);
+    } catch {
+      break;
+    }
+  }
   return before - balance();
 }
 
 function describe(chess: Chess): string {
-  const targets = forkTargets(chess, chess.history({ verbose: true }).at(-1)!.to, chess.history({ verbose: true }).at(-1)!.color);
+  const last = chess.history({ verbose: true }).at(-1);
+  if (!last) return "";
+  const targets = forkTargets(chess, last.to, last.color);
   return targets.length >= 2 ? `forks the ${NAME[targets[0]]} and ${NAME[targets[1]]}` : "";
 }
 
@@ -112,7 +129,8 @@ function purpose(fen: string, after: Chess, ply: number): string {
 
 export type Phase = "Opening" | "Middlegame" | "Endgame";
 
-export function phaseOf(fen: string, ply: number): Phase {
+export function phaseOf(fen: string | undefined, ply: number): Phase {
+  if (typeof fen !== "string") return "Opening";
   const pieces = fen.split(" ")[0].replace(/[^nbrq]/gi, "").length;
   if (pieces <= 6) return "Endgame";
   return ply <= 20 ? "Opening" : "Middlegame";
@@ -121,7 +139,14 @@ export function phaseOf(fen: string, ply: number): Phase {
 /** Accuracy per game phase for one player. `fens[i]` is the position before ply i+1. */
 export function phaseScores(review: Review, fens: string[], color: "w" | "b"): Record<Phase, number | null> {
   const losses: Record<Phase, number[]> = { Opening: [], Middlegame: [], Endgame: [] };
-  for (const m of review.moves) if (m.color === color) losses[phaseOf(fens[m.ply - 1], m.ply)].push(m.loss);
+  if (review && Array.isArray(review.moves)) {
+    for (const m of review.moves) {
+      if (m && m.color === color && typeof m.ply === "number") {
+        const fen = fens[m.ply - 1];
+        if (typeof fen === "string") losses[phaseOf(fen, m.ply)].push(m.loss);
+      }
+    }
+  }
   const score = (l: number[]) => (l.length ? accuracy(l) : null);
   return { Opening: score(losses.Opening), Middlegame: score(losses.Middlegame), Endgame: score(losses.Endgame) };
 }
@@ -138,10 +163,10 @@ function judge(fen: string, san: string, ply: number, pos: Analysis, next: Analy
   const winAfter = mine(next.eval);
   const isBest = uci === pos.bestMove;
   const loss = isBest ? 0 : Math.max(0, winBefore - winAfter);
-  const hadMate = pos.eval.mate != null && pos.eval.mate * sign > 0;
-  const keptMate = next.eval.mate != null && next.eval.cp * sign > 0;
+  const hadMate = pos.eval.mate != null && pos.eval.mate !== 0 && pos.eval.mate * sign > 0;
+  const keptMate = next.eval.mate != null && next.eval.mate !== 0 && next.eval.mate * sign > 0;
   const givesMate = chess.isCheckmate();
-  const allowsMate = next.eval.mate != null && next.eval.mate !== 0 && next.eval.cp * sign < 0 && !(pos.eval.mate != null && pos.eval.mate * sign < 0);
+  const allowsMate = next.eval.mate != null && next.eval.mate !== 0 && next.eval.mate * sign < 0 && !(pos.eval.mate != null && pos.eval.mate !== 0 && pos.eval.mate * sign < 0);
 
   const bestLine = lineToSan(fen, pos.lines[0]?.pv ?? [], 6);
   const replyLine = lineToSan(move.after, next.lines[0]?.pv ?? [], 6);
@@ -180,7 +205,14 @@ function judge(fen: string, san: string, ply: number, pos: Analysis, next: Analy
   let text = "";
   let tip = "";
   const bestChess = new Chess(fen);
-  const bestMove = bestSan && !isBest ? bestChess.move(bestSan) : null;
+  let bestMove = null;
+  if (bestSan && !isBest) {
+    try {
+      bestMove = bestChess.move(bestSan);
+    } catch {
+      bestMove = null;
+    }
+  }
 
   if (bad) {
     const problems: string[] = [];
@@ -222,10 +254,14 @@ function judge(fen: string, san: string, ply: number, pos: Analysis, next: Analy
       }
     }
     if (!allowsMate && replyLine[0]) {
-      const punished = new Chess(move.after);
-      punished.move(replyLine[0]);
-      const fork = describe(punished);
-      if (fork && !problems.length) problems.push(`Your opponent has ${replyLine[0]}, which ${fork}.`);
+      try {
+        const punished = new Chess(move.after);
+        punished.move(replyLine[0]);
+        const fork = describe(punished);
+        if (fork && !problems.length) problems.push(`Your opponent has ${replyLine[0]}, which ${fork}.`);
+      } catch {
+        // ignore illegal reply SAN
+      }
     }
     if (!problems.length) {
       const lost = materialLost(move.after, replyLine, color);
@@ -264,21 +300,28 @@ export async function reviewGame(
   pgn: string,
   opts: { depth: number; movetime: number; onProgress?: (done: number, total: number, index: number, ev: Eval) => void; signal?: AbortSignal },
 ): Promise<Review> {
+  if (opts.signal?.aborted) throw new Error("cancelled");
   const replay = replayPgn(pgn);
-  if (!replay) throw new Error("This game has no readable moves.");
+  if (!replay || replay.moves.length === 0) throw new Error("This game has no readable moves.");
   const total = replay.fens.length;
   const positions: Analysis[] = new Array(total);
   let next = 0;
   let done = 0;
   // Each review gets its own engines so that cancelling one cannot disturb another.
   const run = `review-${++runs}`;
-  const count = Math.min(reviewWorkers(), total);
+  const count = Math.max(1, Math.min(reviewWorkers(), total));
   const work = async (worker: number) => {
     while (next < total) {
       if (opts.signal?.aborted) throw new Error("cancelled");
       const i = next++;
-      positions[i] = await analyzePosition(replay.fens[i], { depth: opts.depth, movetime: opts.movetime, multipv: 2, engine: `${run}:${worker}`, signal: opts.signal });
-      if (opts.signal?.aborted) throw new Error("cancelled");
+      positions[i] = await analyzePosition(replay.fens[i], {
+        depth: opts.depth,
+        movetime: opts.movetime,
+        multipv: 2,
+        engine: `${run}:${worker}`,
+        signal: opts.signal,
+      });
+      if (opts.signal?.aborted || positions[i]?.cancelled) throw new Error("cancelled");
       opts.onProgress?.(++done, total, i, positions[i].eval);
     }
   };

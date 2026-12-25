@@ -1,8 +1,18 @@
-import type { onlineGames } from "@/db/schema";
-
-/** Strip account ids before an online game is sent to a browser. */
-export function publicGame(game: typeof onlineGames.$inferSelect, userId: string) {
-  const { whiteUserId, blackUserId, rematchBy, ...rest } = game;
-  void whiteUserId;
-  return { ...rest, hasOpponent: !!blackUserId, rematch: rematchBy ? (rematchBy === userId ? ("mine" as const) : ("theirs" as const)) : null };
-}
+export {
+  createOnlineGame,
+  createRoomCode,
+  deriveTermination,
+  getOnlineGame,
+  handleOnlineAction,
+  listOnlineLobby,
+  parseOnlinePgnMoves,
+  playerColorOf,
+  publicGame,
+  replayOnlineChess,
+  settleOnlineGameIfNeeded,
+  WAITING_GAME_TTL_MS,
+  type OnlineDb,
+  type OnlineGamePublic,
+  type OnlineGameRow,
+  type OnlineReply,
+} from "./online-game";

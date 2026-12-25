@@ -13,9 +13,13 @@ const MODES = [["3", "3 minutes", 180], ["5", "5 minutes", 300], ["survival", "S
 type Mode = (typeof MODES)[number];
 
 const apply = (fen: string, uci: string) => {
-  const c = new Chess(fen);
-  const m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-  return { fen: c.fen(), from: m.from, to: m.to, mate: c.isCheckmate() };
+  try {
+    const c = new Chess(fen);
+    const m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    return { fen: c.fen(), from: m.from, to: m.to, mate: c.isCheckmate() };
+  } catch {
+    return null;
+  }
 };
 
 /** A run of puzzles that gets steadily harder. */
@@ -51,12 +55,14 @@ export default function RushPage() {
 
   const load = (list: Puzzle[], i: number) => {
     const p = list[i];
+    if (!p) return;
     setN(i);
     setIndex(1);
     setReady(false);
     setPos({ fen: p.fen });
     timer.current = setTimeout(() => {
-      setPos(apply(p.fen, p.moves[0]));
+      const first = apply(p.fen, p.moves[0]);
+      if (first) setPos(first);
       setReady(true);
     }, 350);
   };
@@ -66,7 +72,11 @@ export default function RushPage() {
     setState("over");
     setReady(false);
     play("win");
-    if (final > (Number(localStorage.getItem(`kp-rush-${mode[0]}`)) || 0)) localStorage.setItem(`kp-rush-${mode[0]}`, String(final));
+    try {
+      if (final > (Number(localStorage.getItem(`kp-rush-${mode[0]}`)) || 0)) localStorage.setItem(`kp-rush-${mode[0]}`, String(final));
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const start = () => {
@@ -101,9 +111,10 @@ export default function RushPage() {
   };
 
   const onMove = (from: string, to: string, promotion?: string) => {
-    if (!ready || !puzzle) return;
+    if (!ready || !puzzle || state !== "running") return;
     const uci = from + to + (promotion ?? "");
     const made = apply(pos.fen, uci);
+    if (!made) return;
     setPos(made);
     if (uci !== puzzle.moves[index] && !made.mate) {
       play("wrong");
@@ -115,7 +126,8 @@ export default function RushPage() {
     }
     setReady(false);
     timer.current = setTimeout(() => {
-      setPos(apply(made.fen, puzzle.moves[index + 1]));
+      const reply = apply(made.fen, puzzle.moves[index + 1]);
+      if (reply) setPos(reply);
       setIndex(index + 2);
       setReady(true);
     }, 350);

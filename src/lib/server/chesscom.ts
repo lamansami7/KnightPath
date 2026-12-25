@@ -44,7 +44,8 @@ export async function chessCom<T>(url: string, cacheSeconds = 0): Promise<T> {
 export const playerUrl = (username: string) => `https://api.chess.com/pub/player/${username.toLowerCase()}`;
 
 export async function fetchArchives(username: string): Promise<string[]> {
-  return (await chessCom<{ archives: string[] }>(`${playerUrl(username)}/games/archives`)).archives;
+  const data = await chessCom<{ archives?: string[] }>(`${playerUrl(username)}/games/archives`);
+  return Array.isArray(data?.archives) ? data.archives.filter((a) => typeof a === "string") : [];
 }
 
 /** "2026/12" for an archive URL. */
@@ -54,8 +55,9 @@ export async function fetchMonth(username: string, month: string): Promise<Chess
   // Finished months never change, so they can be cached for a day.
   const now = new Date();
   const current = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-  const { games } = await chessCom<{ games: ChessComGame[] }>(`${playerUrl(username)}/games/${month}`, month < current ? 86400 : 0);
-  return games.filter((g) => g.rules === "chess" && g.pgn);
+  const data = await chessCom<{ games?: ChessComGame[] }>(`${playerUrl(username)}/games/${month}`, month < current ? 86400 : 0);
+  if (!Array.isArray(data?.games)) return [];
+  return data.games.filter((g) => g && g.rules === "chess" && typeof g.pgn === "string" && g.pgn.trim().length > 0);
 }
 
 export function errorResponse(e: unknown) {

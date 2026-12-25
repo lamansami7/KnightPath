@@ -6,7 +6,8 @@ import { Chess, type Square, type PieceSymbol, type Color } from "chess.js";
 import Board, { type Arrow } from "@/components/Board";
 import { BoardLayout, Bubble, Progress } from "@/components/ui";
 import { CATEGORIES, ENDGAMES, type Endgame } from "@/lib/chess/endgames";
-import { analyzePosition, formatEval, type Eval } from "@/lib/chess/engine";
+import { analyzePosition, disposeEngine, formatEval, type Eval } from "@/lib/chess/engine";
+import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
 import { getJson, postJson } from "@/lib/api-client";
 import { play } from "@/lib/sound";
 
@@ -14,9 +15,10 @@ const STRONG = { depth: 18, movetime: 900 };
 const userScore = (ev: Eval, color: "w" | "b") => (ev.mate != null ? (ev.mate === 0 ? ev.cp : ev.mate * 10000) : ev.cp) * (color === "w" ? 1 : -1);
 
 /** Build a random legal endgame and let Stockfish decide the objective. */
-async function randomEndgame(): Promise<Endgame> {
+async function randomEndgame(signal?: AbortSignal): Promise<Endgame> {
   const sets: PieceSymbol[][] = [["q"], ["r"], ["p"], ["r", "p"], ["b", "p"], ["p", "p"], ["n", "p"]];
   for (let attempt = 0; attempt < 200; attempt++) {
+    if (signal?.aborted) throw new Error("Cancelled");
     const chess = new Chess();
     chess.clear();
     const put = (type: PieceSymbol, color: Color) => {
@@ -37,28 +39,24 @@ async function randomEndgame(): Promise<Endgame> {
     } catch {
       continue;
     }
-    const c = new Chess(fen);
-    const flipped = new Chess();
-    try {
-      flipped.load(fen.replace(" w ", " b "));
-    } catch {
-      continue;
-    }
-    if (flipped.isCheck() || c.isCheck() || c.isGameOver()) continue;
-    const made = await toExercise(fen, "Random endgame");
+    const check = validateLegalFen(fen);
+    if (!check.ok || check.chess.isCheck() || check.chess.isGameOver()) continue;
+    const made = await toExercise(fen, "Random endgame", signal);
     if (made) return made;
   }
   throw new Error("Could not generate a position. Try again.");
 }
 
-async function toExercise(fen: string, title: string): Promise<Endgame | null> {
-  const chess = new Chess(fen);
+async function toExercise(fen: string, title: string, signal?: AbortSignal): Promise<Endgame | null> {
+  const check = validateLegalFen(fen);
+  if (!check.ok) throw new Error(`Illegal position: ${check.error}`);
+  const chess = check.chess;
   const player = chess.turn();
-  const { eval: ev } = await analyzePosition(fen, { depth: 18, movetime: 1200 });
+  const { eval: ev } = await analyzePosition(chess.fen(), { depth: 18, movetime: 1200, signal });
   const score = userScore(ev, player);
   const goal = score > 400 ? "win" : score > -90 ? "draw" : null;
   if (!goal) return null;
-  return { id: "custom", category: "Practice", title, fen, player, goal, hint: "Use the Hint button for the engine's move.", explanation: `Stockfish rates this a ${goal === "win" ? "winning" : "balanced"} position for you (${formatEval(ev)}).` };
+  return { id: "custom", category: "Practice", title, fen: chess.fen(), player, goal, hint: "Use the Hint button for the engine's move.", explanation: `Stockfish rates this a ${goal === "win" ? "winning" : "balanced"} position for you (${formatEval(ev)}).` };
 }
 
 export default function EndgamesPage() {
@@ -78,11 +76,18 @@ export default function EndgamesPage() {
     getJson<{ progress: { kind: string; itemId: string; completed: boolean }[] }>("/api/progress")
       .then((r) => setDone(new Set(r.progress.filter((p) => p.kind === "endgame" && p.completed).map((p) => p.itemId))))
       .catch(() => {});
+    return () => disposeEngine("analysis");
   }, []);
 
   const chess = useMemo(() => {
     const c = new Chess(exercise.fen);
-    for (const s of sans) c.move(s);
+    for (const s of sans) {
+      try {
+        c.move(s);
+      } catch {
+        break;
+      }
+    }
     return c;
   }, [exercise, sans]);
   const fen = chess.fen();
@@ -114,8 +119,8 @@ export default function EndgamesPage() {
   useEffect(() => {
     if (outcome) return;
     const id = run.current;
-    let cancelled = false;
-    const stale = () => cancelled || id !== run.current;
+    const controller = new AbortController();
+    const stale = () => controller.signal.aborted || id !== run.current;
     (async () => {
       if (chess.isGameOver()) {
         if (chess.isCheckmate()) conclude(chess.turn() !== exercise.player, chess.turn() !== exercise.player ? "Checkmate! Objective complete." : "You were checkmated.");
@@ -124,26 +129,29 @@ export default function EndgamesPage() {
       }
       if (!sans.length && mine) return;
       setBusy(true);
-      const r = await analyzePosition(fen, STRONG);
-      if (stale()) return;
+      const r = await analyzePosition(fen, { ...STRONG, signal: controller.signal });
+      if (stale() || r.cancelled) return;
       const score = userScore(r.eval, exercise.player);
-      const promoted = sans.length > 0 && !mine && last?.promotion && score > 500;
+      const promoted = sans.length > 0 && last?.promotion && last.color === exercise.player && score > 500;
       if (exercise.goal === "win" && sans.length && score < 150) return conclude(false, "The win has slipped away. Undo and try another move.");
       if (exercise.goal === "draw" && sans.length && score < -300) return conclude(false, "This position is now lost. Undo and try another move.");
       if (promoted) return conclude(true, "You promoted with a winning position. Objective complete.");
       if (exercise.goal === "draw" && sans.length >= 40 && score > -150) return conclude(true, "You held the position for 20 moves. Objective complete.");
       if (!mine && r.bestMove) {
-        const next = new Chess(fen).move({ from: r.bestMove.slice(0, 2), to: r.bestMove.slice(2, 4), promotion: r.bestMove[4] });
-        setSans((s) => [...s, next.san]);
+        const check = validateLegalFen(fen);
+        if (!check.ok) return;
+        const next = applyLegalMove(check.chess, r.bestMove);
+        if (next) setSans((s) => [...s, next.san]);
       }
       setBusy(false);
     })()
-      .catch((e) => !stale() && setError(e.message))
+      .catch((e) => !stale() && setError(e instanceof Error ? e.message : "Engine error"))
       .finally(() => !stale() && setBusy(false));
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [fen, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fen, attempt]);
 
   const undo = () => {
     run.current++;
@@ -151,12 +159,15 @@ export default function EndgamesPage() {
     setSans((s) => s.slice(0, Math.max(0, s.length - count)));
     setOutcome(null);
     setBest(null);
+    setError("");
     setBusy(false);
   };
 
   const showMove = async () => {
+    const id = run.current;
     try {
-      setBest((await analyzePosition(fen, STRONG)).bestMove);
+      const r = await analyzePosition(fen, STRONG);
+      if (id === run.current && !r.cancelled) setBest(r.bestMove);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Engine error");
     }
@@ -165,14 +176,16 @@ export default function EndgamesPage() {
   const generate = async (make: () => Promise<Endgame | null>) => {
     setError("");
     setBusy(true);
+    const id = ++run.current;
     try {
       const made = await make();
+      if (id !== run.current) return;
       if (made) choose(made);
       else setError("Stockfish says the side to move is worse here. Pick a position that can be won or held.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Invalid position.");
+      if (id === run.current) setError(e instanceof Error ? e.message : "Invalid position.");
     } finally {
-      setBusy(false);
+      if (id === run.current) setBusy(false);
     }
   };
 
@@ -180,7 +193,25 @@ export default function EndgamesPage() {
 
   return (
     <BoardLayout
-      board={<Board fen={fen} orientation={exercise.player} movable={outcome || busy ? null : exercise.player} onMove={(from, to, promotion) => { setBest(null); setSans((s) => [...s, new Chess(fen).move({ from, to, promotion }).san]); }} lastMove={last} arrows={arrows} />}
+      board={
+        <Board
+          fen={fen}
+          orientation={exercise.player}
+          movable={outcome || busy ? null : exercise.player}
+          onMove={(from, to, promotion) => {
+            if (outcome || busy) return;
+            const check = validateLegalFen(fen);
+            if (!check.ok) return;
+            const m = applyLegalMove(check.chess, `${from}${to}${promotion ?? ""}`);
+            if (!m) return;
+            setBest(null);
+            setError("");
+            setSans((s) => [...s, m.san]);
+          }}
+          lastMove={last}
+          arrows={arrows}
+        />
+      }
       side={
         <>
           <div className="panel p-4">
@@ -216,10 +247,22 @@ export default function EndgamesPage() {
             ))}
           </div>
           <div className="panel p-3 space-y-2">
-            <button className="btn btn-gold w-full" disabled={busy} onClick={() => generate(randomEndgame)}>🎲 Random endgame</button>
+            <button className="btn btn-gold w-full" disabled={busy} onClick={() => generate(() => randomEndgame())}>🎲 Random endgame</button>
             <div className="flex gap-2">
               <input className="input font-mono" placeholder="Custom position (FEN)" aria-label="Custom position FEN" value={custom} onChange={(e) => setCustom(e.target.value)} />
-              <button className="btn btn-gray" disabled={busy || !custom.trim()} onClick={() => generate(() => toExercise(new Chess(custom.trim()).fen(), "Custom practice"))}>Play</button>
+              <button
+                className="btn btn-gray"
+                disabled={busy || !custom.trim()}
+                onClick={() =>
+                  generate(() => {
+                    const check = validateLegalFen(custom.trim());
+                    if (!check.ok) throw new Error(`Illegal FEN: ${check.error}`);
+                    return toExercise(check.chess.fen(), "Custom practice");
+                  })
+                }
+              >
+                Play
+              </button>
             </div>
             <p className="text-xs text-muted">Build a custom position in <Link href="/analysis" className="underline">Analysis</Link> and copy its FEN.</p>
           </div>

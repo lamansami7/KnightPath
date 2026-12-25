@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import Board from "@/components/Board";
 import { Bubble, Chips, ErrorState, PageTitle, Progress } from "@/components/ui";
+import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
 import { COURSES, LESSONS, LESSON_DEMOS, LESSON_TASKS, type Lesson } from "@/lib/chess/lessons";
 import { getJson, postJson } from "@/lib/api-client";
 import { play } from "@/lib/sound";
@@ -101,8 +102,15 @@ function LessonView({ lesson, onBack, onNext, onDone }: { lesson: Lesson; onBack
   const [submitted, setSubmitted] = useState(false);
   const [taskFen, setTaskFen] = useState<{ fen: string; from: string; to: string } | null>(null);
   const [taskState, setTaskState] = useState<"open" | "solved" | "wrong">(task ? "open" : "solved");
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const correct = lesson.quiz.filter((q, i) => answers[i] === q.answer).length;
   const passed = submitted && correct === lesson.quiz.length && taskState === "solved";
+
+  useEffect(() => {
+    return () => {
+      if (resetTimer.current) clearTimeout(resetTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!passed) return;
@@ -111,16 +119,20 @@ function LessonView({ lesson, onBack, onNext, onDone }: { lesson: Lesson; onBack
   }, [passed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onMove = (from: string, to: string, promotion?: string) => {
-    const c = new Chess(task.fen);
-    const made = c.move({ from, to, promotion });
-    setTaskFen({ fen: c.fen(), from, to });
+    if (!task || taskState !== "open") return;
+    const check = validateLegalFen(task.fen);
+    if (!check.ok) return;
+    const made = applyLegalMove(check.chess, `${from}${to}${promotion ?? ""}`);
+    if (!made) return;
+    setTaskFen({ fen: check.chess.fen(), from, to });
     if (task.answers.includes(made.san)) {
       setTaskState("solved");
       play("win");
     } else {
       setTaskState("wrong");
       play("wrong");
-      setTimeout(() => { setTaskFen(null); setTaskState("open"); }, 900);
+      if (resetTimer.current) clearTimeout(resetTimer.current);
+      resetTimer.current = setTimeout(() => { setTaskFen(null); setTaskState("open"); }, 900);
     }
   };
 

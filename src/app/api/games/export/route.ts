@@ -15,7 +15,8 @@ export async function GET(req: Request) {
   const ids = (new URL(req.url).searchParams.get("ids") ?? "")
     .split(",")
     .map((s) => s.trim())
-    .filter(isUuid);
+    .filter(isUuid)
+    .slice(0, 200);
   if (new URL(req.url).searchParams.has("ids") && !ids.length) return NextResponse.json({ error: "No valid games selected." }, { status: 400 });
   const rows = await db
     .select()

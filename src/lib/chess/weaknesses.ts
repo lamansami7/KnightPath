@@ -118,7 +118,12 @@ export function strategicFlags(before: string, after: string, m: Pick<ReviewMove
   const piece = board.get(from);
   const victim = board.get(to);
   if (!piece) return out;
-  const position = new Chess(after);
+  let position: Chess;
+  try {
+    position = new Chess(after);
+  } catch {
+    return out;
+  }
   if (position.isStalemate()) out.push("stalemate");
   if (serious && victim && exchangeGain(position, to) > VALUE[victim.type]) out.push("badExchange");
   else if (serious && (m.san.includes("+") || victim)) out.push("calculation");
@@ -138,7 +143,7 @@ export function strategicFlags(before: string, after: string, m: Pick<ReviewMove
 /** Find patterns that repeat in at least two different games. */
 export function detectWeaknesses(games: GameRow[]): Weakness[] {
   const reviewed = games
-    .filter((g) => g.userColor && isReview(g.analysis))
+    .filter((g) => (g.userColor === "w" || g.userColor === "b") && isReview(g.analysis))
     .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
   const found: Record<string, (Example & { order: number })[]> = {};
 
@@ -147,22 +152,35 @@ export function detectWeaknesses(games: GameRow[]): Weakness[] {
     const replay = replayPgn(game.pgn);
     if (!replay) return;
     const me = game.userColor as "w" | "b";
-    const add = (id: string, m: ReviewMove) => {
-      (found[id] ??= []).push({ order, gameId: game.id, ply: m.ply, fen: replay.fens[m.ply - 1], played: m.san, best: m.bestSan ?? "", note: m.text });
+    const add = (id: string, m: ReviewMove | undefined) => {
+      if (!m) return;
+      const fen = replay.fens[m.ply - 1];
+      if (!fen) return;
+      (found[id] ??= []).push({ order, gameId: game.id, ply: m.ply, fen, played: m.san, best: m.bestSan ?? "", note: m.text ?? "" });
     };
     for (const m of game.analysis.moves) {
-      if (m.color !== me) continue;
-      // Stalemate matters whatever grade the move received.
-      if (BAD.includes(m.cls) || m.san.length > 1) {
-        const flags = BAD.includes(m.cls) ? strategicFlags(replay.fens[m.ply - 1], replay.fens[m.ply], m) : [];
-        flags.forEach((f) => add(f, m));
+      if (!m || m.color !== me) continue;
+      const beforeFen = replay.fens[m.ply - 1];
+      const afterFen = replay.fens[m.ply];
+      if (!beforeFen || !afterFen) continue;
+      // Check strategic flags for bad moves and stalemate on any move
+      if (BAD.includes(m.cls)) {
+        strategicFlags(beforeFen, afterFen, m).forEach((f) => add(f, m));
+      } else {
+        try {
+          if (new Chess(afterFen).isStalemate()) add("stalemate", m);
+        } catch {
+          // ignore invalid position
+        }
       }
       if (!BAD.includes(m.cls) || m.cls === "inaccuracy") continue;
-      m.tags.forEach((t) => add(t, m));
-      const pieces = replay.fens[m.ply - 1].split(" ")[0].replace(/[^nbrqNBRQ]/g, "").length;
+      if (Array.isArray(m.tags)) m.tags.forEach((t) => add(t, m));
+      const pieces = beforeFen.split(" ")[0].replace(/[^nbrqNBRQ]/g, "").length;
       if (pieces <= 4) add("endgame", m);
     }
-    for (const flag of openingFlags(replay.fens, game.analysis.moves, me)) add(flag.id, game.analysis.moves[flag.ply - 1]);
+    for (const flag of openingFlags(replay.fens, game.analysis.moves, me)) {
+      add(flag.id, game.analysis.moves[flag.ply - 1]);
+    }
   });
 
   return Object.entries(found)

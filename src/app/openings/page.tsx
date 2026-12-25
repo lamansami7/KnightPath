@@ -56,9 +56,10 @@ function Openings() {
     }
   }, [done, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onMove = (from: string, to: string) => {
+  const onMove = (from: string, to: string, promotion?: string) => {
     const expected = positions.moves[ply];
-    if (expected.from === from && expected.to === to) {
+    if (!expected) return;
+    if (expected.from === from && expected.to === to && (expected.promotion ?? undefined) === (promotion || undefined)) {
       setPly(ply + 1);
       setMessage("✓ Book move!");
     } else {
