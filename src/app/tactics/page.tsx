@@ -7,6 +7,7 @@ import { Chess } from "chess.js";
 import Board, { Piece, type Arrow } from "@/components/Board";
 import { BoardLayout, Bubble, Chips, CountUp } from "@/components/ui";
 import { useGames } from "@/components/account";
+import { useToast } from "@/components/Toast";
 import { getJson, postJson } from "@/lib/api-client";
 import { PUZZLES, THEMES, type Puzzle } from "@/lib/chess/puzzles";
 import { detectWeaknesses } from "@/lib/chess/weaknesses";
@@ -44,6 +45,7 @@ function Trainer() {
   const failed = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const seen = useRef(new Set<string>());
+  const toast = useToast();
   const { games } = useGames(true);
   const forYou = useMemo(() => [...new Set(detectWeaknesses(games).flatMap((w) => w.themes))], [games]);
   const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
@@ -52,9 +54,9 @@ function Trainer() {
     getJson<{ attempts: Attempt[] }>("/api/progress").then((r) => {
       setHistory(r.attempts);
       r.attempts.forEach((a) => a.solved && seen.current.add(a.puzzleId));
-    }).catch(() => {});
+    }).catch((e) => toast(e instanceof Error ? `Could not load puzzle history: ${e.message}` : "Could not load puzzle history.", "error"));
     queueMicrotask(() => setRating(Number(localStorage.getItem("kp-puzzle-rating")) || 800));
-  }, []);
+  }, [toast]);
 
   const load = useCallback(
     (target?: number) => {
@@ -112,7 +114,9 @@ function Trainer() {
     }
     setStreak(solved ? streak + 1 : 0);
     setHistory((h) => [{ puzzleId: puzzle.id, solved }, ...h]);
-    postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch(() => {});
+    postJson("/api/progress", { kind: "puzzle", itemId: puzzle.id, theme: puzzle.themes[0], rating: puzzle.rating, completed: solved, logTraining: solved }).catch((e) =>
+      toast(e instanceof Error ? `Puzzle result shown locally, but could not be saved: ${e.message}` : "Puzzle result shown locally, but could not be saved.", "error"),
+    );
   };
 
   const onMove = (from: string, to: string, promotion?: string) => {

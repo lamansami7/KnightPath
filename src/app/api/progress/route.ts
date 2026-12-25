@@ -48,68 +48,74 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "A valid kind and itemId are required." }, { status: 400 });
     }
 
-    const existing = await db
-      .select()
-      .from(exerciseProgress)
-      .where(and(eq(exerciseProgress.userId, user.id), eq(exerciseProgress.kind, kind), eq(exerciseProgress.itemId, itemId)))
-      .limit(1);
+    // Exercise progress, the puzzle attempt row, and the training log are
+    // one user-visible result; write them atomically so a mid-request
+    // failure cannot leave dashboard/statistics disagreeing with each other.
+    await db.transaction(async (tx) => {
+      const existing = await tx
+        .select()
+        .from(exerciseProgress)
+        .where(and(eq(exerciseProgress.userId, user.id), eq(exerciseProgress.kind, kind), eq(exerciseProgress.itemId, itemId)))
+        .limit(1);
 
-    const prev = existing[0];
-    const nextCompleted =
-      kind === "review" ? Boolean(body.completed) : Boolean(body.completed) || Boolean(prev?.completed);
-    const nextScore =
-      typeof body.score === "number" && Number.isInteger(body.score)
-        ? Math.max(0, Math.min(1000, body.score))
-        : (prev?.score ?? null);
-    const nextBest =
-      typeof body.bestResult === "string" && body.bestResult.trim()
-        ? body.bestResult.trim().slice(0, 100)
-        : (prev?.bestResult ?? null);
+      const prev = existing[0];
+      const nextCompleted =
+        kind === "review" ? Boolean(body.completed) : Boolean(body.completed) || Boolean(prev?.completed);
+      const nextScore =
+        typeof body.score === "number" && Number.isInteger(body.score)
+          ? Math.max(0, Math.min(1000, body.score))
+          : (prev?.score ?? null);
+      const nextBest =
+        typeof body.bestResult === "string" && body.bestResult.trim()
+          ? body.bestResult.trim().slice(0, 100)
+          : (prev?.bestResult ?? null);
 
-    const values = {
-      completed: nextCompleted,
-      score: nextScore,
-      bestResult: nextBest,
-      attempts: (prev?.attempts ?? 0) + 1,
-      updatedAt: new Date(),
-    };
+      const values = {
+        completed: nextCompleted,
+        score: nextScore,
+        bestResult: nextBest,
+        attempts: (prev?.attempts ?? 0) + 1,
+        updatedAt: new Date(),
+      };
 
-    if (prev) {
-      await db.update(exerciseProgress).set(values).where(eq(exerciseProgress.id, prev.id));
-    } else {
-      await db
-        .insert(exerciseProgress)
-        .values({ userId: user.id, kind, itemId, ...values })
-        .onConflictDoUpdate({
-          target: [exerciseProgress.userId, exerciseProgress.kind, exerciseProgress.itemId],
-          set: values,
+      if (prev) {
+        await tx.update(exerciseProgress).set(values).where(and(eq(exerciseProgress.id, prev.id), eq(exerciseProgress.userId, user.id)));
+      } else {
+        await tx
+          .insert(exerciseProgress)
+          .values({ userId: user.id, kind, itemId, ...values })
+          .onConflictDoUpdate({
+            target: [exerciseProgress.userId, exerciseProgress.kind, exerciseProgress.itemId],
+            set: values,
+          });
+      }
+
+      if (kind === "puzzle") {
+        const safeRating =
+          typeof body.rating === "number" && Number.isFinite(body.rating) && body.rating >= 0 && body.rating <= 4000
+            ? Math.round(body.rating)
+            : null;
+        await tx.insert(puzzleAttempts).values({
+          userId: user.id,
+          puzzleId: itemId,
+          theme: typeof body.theme === "string" ? body.theme.trim().slice(0, 60) : null,
+          rating: safeRating,
+          solved: Boolean(body.completed),
         });
-    }
+      }
 
-    if (kind === "puzzle") {
-      const safeRating =
-        typeof body.rating === "number" && Number.isFinite(body.rating) && body.rating >= 0 && body.rating <= 4000
-          ? Math.round(body.rating)
-          : null;
-      await db.insert(puzzleAttempts).values({
-        userId: user.id,
-        puzzleId: itemId,
-        theme: typeof body.theme === "string" ? body.theme.trim().slice(0, 60) : null,
-        rating: safeRating,
-        solved: Boolean(body.completed),
-      });
-    }
+      if (body.logTraining) {
+        await tx.insert(trainingLogs).values({
+          userId: user.id,
+          activity: kind === "puzzle" ? "tactics" : kind,
+          minutes: typeof body.minutes === "number" && Number.isInteger(body.minutes)
+            ? Math.max(0, Math.min(120, body.minutes))
+            : 1,
+          details: { itemId, completed: Boolean(body.completed) },
+        });
+      }
 
-    if (body.logTraining) {
-      await db.insert(trainingLogs).values({
-        userId: user.id,
-        activity: kind === "puzzle" ? "tactics" : kind,
-        minutes: typeof body.minutes === "number" && Number.isInteger(body.minutes)
-          ? Math.max(0, Math.min(120, body.minutes))
-          : 1,
-        details: { itemId, completed: Boolean(body.completed) },
-      });
-    }
+    });
 
     return NextResponse.json({ ok: true });
   } catch (e) {

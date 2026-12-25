@@ -6,6 +6,7 @@ import { Chess, type Move } from "chess.js";
 import Board from "@/components/Board";
 import { BoardLayout, Bubble, Chips, Progress } from "@/components/ui";
 import { useProgress } from "@/components/useProgress";
+import { useToast } from "@/components/Toast";
 import { OPENINGS } from "@/lib/chess/openings";
 import { postJson } from "@/lib/api-client";
 import { play } from "@/lib/sound";
@@ -13,6 +14,7 @@ import { play } from "@/lib/sound";
 const OPENINGS_DONE = (learned: Set<string>, o: (typeof OPENINGS)[number]) => o.lines.every((_, i) => learned.has(`${o.id}:${i}`));
 
 function Openings() {
+  const toast = useToast();
   const query = useSearchParams().get("id");
   const [id, setId] = useState(OPENINGS.find((o) => o.id === query)?.id ?? OPENINGS[0].id);
   const [lineIdx, setLineIdx] = useState(0);
@@ -52,7 +54,9 @@ function Openings() {
   useEffect(() => {
     if (mode === "train" && done) {
       play("win");
-      postJson("/api/progress", { kind: "opening", itemId: `${id}:${lineIdx}`, completed: true, score: Math.max(0, 100 - mistakes * 10), logTraining: true }).then(reload).catch(() => {});
+      postJson("/api/progress", { kind: "opening", itemId: `${id}:${lineIdx}`, completed: true, score: Math.max(0, 100 - mistakes * 10), logTraining: true })
+        .then(reload)
+        .catch((e) => toast(e instanceof Error ? `Opening line completed locally, but progress could not be saved: ${e.message}` : "Opening line completed locally, but progress could not be saved.", "error"));
     }
   }, [done, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 

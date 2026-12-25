@@ -104,7 +104,7 @@ function extractMeta(game: OnlineGameRow): { drawOffer: Color | null; terminatio
   if (game.status === "active") {
     if (game.result === "draw-offer-w") drawOffer = "w";
     else if (game.result === "draw-offer-b") drawOffer = "b";
-  } else if (game.status === "finished" && game.result === "1/2-1-2") {
+  } else if (game.status === "finished" && game.result === "1/2-1/2") {
     termination = "agreement";
   }
 
@@ -123,6 +123,11 @@ function extractMeta(game: OnlineGameRow): { drawOffer: Color | null; terminatio
   return { drawOffer, termination };
 }
 
+function pgnTimeControl(tc: string): string {
+  const parsed = parseOnlineTimeControl(tc);
+  return parsed.valid ? `${parsed.baseSec}+${parsed.incSec}` : tc;
+}
+
 function buildStoredOnlinePgn(opts: {
   sans: string[];
   result: GameResult;
@@ -139,7 +144,8 @@ function buildStoredOnlinePgn(opts: {
     black: opts.blackName || "Black",
     result: opts.result,
     termination: opts.termination ?? null,
-    timeControl: opts.timeControl,
+    // Stored online time controls use UI minutes ("10+0"); PGN headers use seconds.
+    timeControl: pgnTimeControl(opts.timeControl),
     event: "KnightPath Online",
     date: opts.date,
   });
@@ -180,11 +186,27 @@ function rewriteStoredPgn(
   });
 }
 
+/** Plies that must have been played to reach this FEN, from its move number. */
+function fenPlies(fen: string): number | null {
+  const parts = typeof fen === "string" ? fen.trim().split(/\s+/) : [];
+  if (parts.length < 6) return null;
+  const fullmove = Number(parts[5]);
+  if (!Number.isInteger(fullmove) || fullmove < 1) return null;
+  return (fullmove - 1) * 2 + (parts[1] === "b" ? 1 : 0);
+}
+
 export function replayOnlineChess(game: Pick<OnlineGameRow, "fen" | "pgn">): { chess: Chess; sans: string[] } | null {
   const trimmedPgn = typeof game.pgn === "string" ? game.pgn.trim() : "";
+  const plies = fenPlies(game.fen);
   if (!trimmedPgn) {
     const check = validateLegalFen(game.fen);
-    if (check.ok) return { chess: check.chess, sans: [] };
+    if (check.ok) {
+      // A start-position FEN legitimately has no move history yet. A
+      // mid-game FEN without SANs does NOT: callers rebuild the stored PGN
+      // from `sans`, so fabricating an empty history would silently
+      // truncate the game. Report corruption instead.
+      return plies === 0 ? { chess: check.chess, sans: [] } : null;
+    }
     try {
       return { chess: new Chess(), sans: [] };
     } catch {
@@ -195,10 +217,13 @@ export function replayOnlineChess(game: Pick<OnlineGameRow, "fen" | "pgn">): { c
     const sans = parseOnlinePgnMoves(game.pgn);
     const chess = new Chess();
     for (const san of sans) chess.move(san);
+    // PGN and FEN must agree on how many plies were played; if they
+    // diverge the row is corrupt and further writes would compound it.
+    if (plies !== null && plies !== sans.length) return null;
     return { chess, sans };
   } catch {
     const check = validateLegalFen(game.fen);
-    if (check.ok) return { chess: check.chess, sans: [] };
+    if (check.ok && plies === 0) return { chess: check.chess, sans: [] };
     return null;
   }
 }
@@ -828,7 +853,14 @@ export async function handleOnlineAction(
         blackTimeMs: activeClocks.b,
         updatedAt: new Date(now),
       })
-      .where(and(eq(onlineGames.id, game.id), eq(onlineGames.status, "active")))
+      .where(
+        and(
+          eq(onlineGames.id, game.id),
+          eq(onlineGames.status, "active"),
+          eq(onlineGames.fen, game.fen),
+          eq(onlineGames.lastMoveAt, game.lastMoveAt)
+        )
+      )
       .returning();
 
     if (!updated) {
@@ -836,7 +868,7 @@ export async function handleOnlineAction(
       return {
         ok: false,
         status: 409,
-        error: "Game is already finished.",
+        error: latest?.status === "active" ? "The position changed. Please try again." : "Game is already finished.",
         game: latest ? publicGame(latest, userId, now) : undefined,
         you: actorColor,
         now,
@@ -862,14 +894,21 @@ export async function handleOnlineAction(
     const [updated] = await db
       .update(onlineGames)
       .set({ pgn: nextPgn, result: "*", updatedAt: new Date(now) })
-      .where(and(eq(onlineGames.id, game.id), eq(onlineGames.status, "active")))
+      .where(
+        and(
+          eq(onlineGames.id, game.id),
+          eq(onlineGames.status, "active"),
+          eq(onlineGames.fen, game.fen),
+          eq(onlineGames.lastMoveAt, game.lastMoveAt)
+        )
+      )
       .returning();
     if (!updated) {
       const [latest] = await db.select().from(onlineGames).where(eq(onlineGames.id, game.id));
       return {
         ok: false,
         status: 409,
-        error: "Game is already finished.",
+        error: latest?.status === "active" ? "The position changed. Please try again." : "Game is already finished.",
         game: latest ? publicGame(latest, userId, now) : undefined,
         you: actorColor,
         now,
@@ -915,14 +954,21 @@ export async function handleOnlineAction(
         blackTimeMs: activeClocks.b,
         updatedAt: new Date(now),
       })
-      .where(and(eq(onlineGames.id, game.id), eq(onlineGames.status, "active")))
+      .where(
+        and(
+          eq(onlineGames.id, game.id),
+          eq(onlineGames.status, "active"),
+          eq(onlineGames.fen, game.fen),
+          eq(onlineGames.lastMoveAt, game.lastMoveAt)
+        )
+      )
       .returning();
     if (!updated) {
       const [latest] = await db.select().from(onlineGames).where(eq(onlineGames.id, game.id));
       return {
         ok: false,
         status: 409,
-        error: "Draw offer is no longer active.",
+        error: latest?.status === "active" ? "The position changed. Please try again." : "Draw offer is no longer active.",
         game: latest ? publicGame(latest, userId, now) : undefined,
         you: actorColor,
         now,
@@ -947,14 +993,21 @@ export async function handleOnlineAction(
     const [updated] = await db
       .update(onlineGames)
       .set({ pgn: nextPgn, result: "*", updatedAt: new Date(now) })
-      .where(and(eq(onlineGames.id, game.id), eq(onlineGames.status, "active")))
+      .where(
+        and(
+          eq(onlineGames.id, game.id),
+          eq(onlineGames.status, "active"),
+          eq(onlineGames.fen, game.fen),
+          eq(onlineGames.lastMoveAt, game.lastMoveAt)
+        )
+      )
       .returning();
     if (!updated) {
       const [latest] = await db.select().from(onlineGames).where(eq(onlineGames.id, game.id));
       return {
         ok: false,
         status: 409,
-        error: "Game is already finished.",
+        error: latest?.status === "active" ? "The position changed. Please try again." : "Game is already finished.",
         game: latest ? publicGame(latest, userId, now) : undefined,
         you: actorColor,
         now,

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { DEFAULT_CHESSCOM_USERNAME, useAccount } from "@/components/account";
+import { useAccount } from "@/components/account";
 import ChessComImport from "@/components/connect/ChessComImport";
 import OtherImports from "@/components/connect/OtherImports";
 import { PageTitle } from "@/components/ui";
@@ -11,7 +11,7 @@ import { timeAgo } from "@/lib/format";
 export default function ConnectPage() {
   const { user, syncing, syncError, sync, disconnect } = useAccount();
   const [typed, setTyped] = useState<string | null>(null);
-  const username = typed ?? user?.chesscomUsername ?? DEFAULT_CHESSCOM_USERNAME;
+  const username = typed ?? user?.chesscomUsername ?? "";
 
   return (
     <div className="space-y-4 max-w-3xl mx-auto">
@@ -27,7 +27,7 @@ export default function ConnectPage() {
         {user?.chesscomUsername && (
           <>
             <button className="btn btn-gold" disabled={syncing} onClick={() => sync(user.chesscomUsername!, 2)}>{syncError ? "Retry sync" : "Sync now"}</button>
-            <button className="btn btn-gray" onClick={disconnect}>Disconnect</button>
+            <button className="btn btn-gray" disabled={syncing} onClick={() => void disconnect()}>Disconnect</button>
           </>
         )}
       </section>

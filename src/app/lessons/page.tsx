@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import Board from "@/components/Board";
 import { Bubble, Chips, ErrorState, PageTitle, Progress } from "@/components/ui";
+import { useToast } from "@/components/Toast";
 import { applyLegalMove, validateLegalFen } from "@/lib/chess/rules";
 import { COURSES, LESSONS, LESSON_DEMOS, LESSON_TASKS, type Lesson } from "@/lib/chess/lessons";
 import { getJson, postJson } from "@/lib/api-client";
@@ -97,6 +98,7 @@ function Demo({ demo }: { demo: (typeof LESSON_DEMOS)[string] }) {
 }
 
 function LessonView({ lesson, onBack, onNext, onDone }: { lesson: Lesson; onBack: () => void; onNext?: () => void; onDone: () => void }) {
+  const toast = useToast();
   const task = LESSON_TASKS[lesson.id];
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -115,7 +117,9 @@ function LessonView({ lesson, onBack, onNext, onDone }: { lesson: Lesson; onBack
   useEffect(() => {
     if (!passed) return;
     onDone();
-    postJson("/api/progress", { kind: "lesson", itemId: lesson.id, completed: true, logTraining: true, minutes: lesson.minutes }).catch(() => {});
+    postJson("/api/progress", { kind: "lesson", itemId: lesson.id, completed: true, logTraining: true, minutes: lesson.minutes }).catch((e) =>
+      toast(e instanceof Error ? `Lesson passed locally, but progress could not be saved: ${e.message}` : "Lesson passed locally, but progress could not be saved.", "error"),
+    );
   }, [passed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onMove = (from: string, to: string, promotion?: string) => {

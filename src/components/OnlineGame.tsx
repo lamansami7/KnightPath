@@ -7,10 +7,17 @@ import Board from "./Board";
 import { BoardLayout, Captured, Chips, Clock, MoveHistory, PlayerStrip, Skeleton } from "./ui";
 import { ApiError, getJson, postJson } from "@/lib/api-client";
 import { START_FEN, parseSanList } from "@/lib/chess/pgn";
-import { formatClock, estimateServerNow } from "@/lib/chess/clock";
+import { formatClock, estimateServerNow, parseMinuteTimeControl, parseTimeControl } from "@/lib/chess/clock";
 import { buildGamePgn } from "@/lib/chess/game-state";
 
 const ACTIVE_GAME_KEY = "kp-online-active";
+
+function standardTimeControl(tc: string): string {
+  const byMinutes = parseMinuteTimeControl(tc);
+  if (byMinutes.valid) return `${byMinutes.baseSec}+${byMinutes.incSec}`;
+  const bySeconds = parseTimeControl(tc);
+  return bySeconds.valid ? `${bySeconds.baseSec}+${bySeconds.incSec}` : tc;
+}
 
 interface Row {
   id: string;
@@ -221,10 +228,20 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
           }
         } catch (e) {
           if (cancelled) return;
+          const definitive =
+            e instanceof ApiError && (e.status === 404 || e.status === 403 || e.status === 410);
           if (savedCode === target && !invite) {
-            persistCode(null);
-            if (e instanceof ApiError && (e.status === 404 || e.status === 403 || e.status === 410)) {
+            if (definitive) {
+              persistCode(null);
               setMsg("Your previous online game is no longer available.");
+            } else {
+              // A transient network/server failure must not make the client
+              // forget an otherwise valid active game during refresh.
+              setMsg(
+                e instanceof Error
+                  ? `Could not restore your previous online game yet: ${e.message}`
+                  : "Could not restore your previous online game yet. It is still saved in the lobby below.",
+              );
             }
           } else if (invite) {
             setMsg(e instanceof Error ? e.message : "Could not load invited game.");
@@ -252,7 +269,13 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
 
   const pollOnce = useCallback(async (c: string) => {
     try {
-      await load(c);
+      const r = await load(c);
+      // If this finished game now points at a rematch, follow it here as
+      // well as in the rematch effect. Polling the old code then recovers
+      // even if the first rematch load failed transiently.
+      if (r.game?.rematchCode && r.game.rematchCode !== c) {
+        await load(r.game.rematchCode);
+      }
       setConnectionError("");
     } catch (e) {
       if (e instanceof ApiError && (e.status === 404 || e.status === 403 || e.status === 410)) {
@@ -289,11 +312,12 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
 
   useEffect(() => {
     if (!game?.rematchCode) return;
+    const rematchCode = game.rematchCode;
     const t = setTimeout(() => {
-      void load(game.rematchCode!).catch(() => {});
+      void pollOnce(rematchCode);
     }, 0);
     return () => clearTimeout(t);
-  }, [game?.rematchCode, load]);
+  }, [game?.rematchCode, pollOnce]);
 
   const moves = useMemo(() => parseSanList(game?.pgn), [game?.pgn]);
   const last = useMemo<Move | null>(() => {
@@ -369,7 +393,7 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
       black: you === "b" ? myName : (game.blackName ?? "?"),
       result: game.result,
       termination: game.termination ?? null,
-      timeControl: game.timeControl,
+      timeControl: standardTimeControl(game.timeControl),
       event: "KnightPath Online",
       date: new Date(),
     });
@@ -382,7 +406,7 @@ export default function OnlineGame({ tabs, invite }: { tabs: ReactNode; invite: 
         userColor: you,
         result: game.result,
         termination: game.termination ?? null,
-        timeControl: game.timeControl,
+        timeControl: standardTimeControl(game.timeControl),
       });
       if (r.latestId) setReviewId(r.latestId);
       setNotice("Game saved to your history.");

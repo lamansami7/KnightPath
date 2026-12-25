@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { games } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { importGames, type ImportItem } from "@/lib/import";
-import { splitPgnGames, replayPgn, pgnHeaders } from "@/lib/chess/pgn";
+import { classifyTimeControl, openingFromUrl, splitPgnGames, replayPgn, pgnHeaders } from "@/lib/chess/pgn";
+import { identifyOpening } from "@/lib/chess/openings";
 import { normalizeResult } from "@/lib/chess/rules";
 import { apiErrorStatus, isUuid, readJsonLimited } from "@/lib/server/validate";
 
@@ -13,6 +14,7 @@ export async function GET(req: Request) {
     const user = await requireUser();
     const url = new URL(req.url);
     const withAnalysis = url.searchParams.get("analysis") === "1";
+    const withPgn = url.searchParams.get("pgn") === "1";
     const id = url.searchParams.get("id");
 
     if (id) {
@@ -27,7 +29,14 @@ export async function GET(req: Request) {
 
     const columns = getTableColumns(games);
     const rows = await db
-      .select({ ...columns, analysis: withAnalysis ? columns.analysis : sql<null>`null` })
+      .select({
+        ...columns,
+        analysis: withAnalysis ? columns.analysis : sql<null>`null`,
+        // Game lists on low-powered devices should not pay to download every
+        // PGN. Pages that replay moves request ?pgn=1; review-by-id always
+        // returns the full row. Empty string keeps the client's GameRow shape.
+        pgn: withPgn ? columns.pgn : sql<string>``,
+      })
       .from(games)
       .where(eq(games.userId, user.id))
       .orderBy(sql`${games.date} desc nulls last`, desc(games.createdAt))
@@ -97,6 +106,9 @@ export async function POST(req: Request) {
       const whiteRating = typeof body.whiteRating === "number" && Number.isInteger(body.whiteRating) && body.whiteRating >= 0 && body.whiteRating <= 4000 ? body.whiteRating : null;
       const blackRating = typeof body.blackRating === "number" && Number.isInteger(body.blackRating) && body.blackRating >= 0 && body.blackRating <= 4000 ? body.blackRating : null;
       const result = body.result !== undefined ? normalizeResult(body.result) : replay.result;
+      const timeControl =
+        typeof body.timeControl === "string" && body.timeControl.trim() ? body.timeControl.trim().slice(0, 40) : (h.TimeControl ?? null);
+      const knownOpening = identifyOpening(replay.moves.map((m) => m.san));
       const [inserted] = await db
         .insert(games)
         .values({
@@ -111,7 +123,10 @@ export async function POST(req: Request) {
           blackRating,
           result,
           termination: item.termination ?? h.Termination ?? null,
-          timeControl: typeof body.timeControl === "string" ? body.timeControl.slice(0, 40) : (h.TimeControl ?? null),
+          timeControl,
+          timeClass: classifyTimeControl(timeControl),
+          eco: h.ECO ?? knownOpening?.eco ?? null,
+          opening: h.Opening ?? openingFromUrl(h.ECOUrl) ?? knownOpening?.name ?? null,
           date: new Date(),
           moveCount: Math.ceil(replay.moves.length / 2),
           userColor,

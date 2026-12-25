@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
 import { Chips, Empty, ErrorState, PageTitle, Skeleton } from "@/components/ui";
-import { deleteJson, patchJson } from "@/lib/api-client";
+import { deleteJson, getJson, patchJson } from "@/lib/api-client";
 import { disposeEngine } from "@/lib/chess/engine";
 import { reviewGame } from "@/lib/chess/review";
 import { opponentOf, opponentRating, userResult, type GameRow } from "@/lib/types";
@@ -61,7 +61,9 @@ export default function GamesPage() {
     setRunning(true);
     try {
       for (let i = 0; i < targets.length; i++) {
-        const review = await reviewGame(targets[i].pgn, {
+        const sourcePgn =
+          targets[i].pgn || (await getJson<{ game: GameRow }>(`/api/games/${targets[i].id}`)).game.pgn;
+        const review = await reviewGame(sourcePgn, {
           depth: 12,
           movetime: 400,
           signal: controller.signal,
