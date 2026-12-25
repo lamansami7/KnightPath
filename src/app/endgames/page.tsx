@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Square, type PieceSymbol, type Color } from "chess.js";
 import Board, { type Arrow } from "@/components/Board";
-import { BoardLayout, Progress } from "@/components/ui";
+import { BoardLayout, Bubble, Progress } from "@/components/ui";
 import { CATEGORIES, ENDGAMES, type Endgame } from "@/lib/chess/endgames";
 import { analyzePosition, formatEval, type Eval } from "@/lib/chess/engine";
 import { getJson, postJson } from "@/lib/api-client";
@@ -187,12 +187,12 @@ export default function EndgamesPage() {
             <p className="text-xs font-bold text-muted">{exercise.category}</p>
             <h1 className="text-xl font-extrabold">{exercise.title}</h1>
             <p className="mt-1 text-sm font-bold text-gold">Play {exercise.player === "w" ? "White" : "Black"} and {exercise.goal}</p>
-            <p className={`mt-3 rounded-lg p-3 text-sm font-bold ${outcome ? (outcome.ok ? "bg-[#81b64c] text-white" : "bg-[#fa412d] text-white") : "bg-white text-[#262421]"}`}>
+            <Bubble tone={outcome ? (outcome.ok ? "success" : "danger") : busy ? "info" : "light"} live className="mt-3 text-sm font-bold">
               {outcome?.text ?? (busy ? "Stockfish is thinking…" : "Your move.")}
-            </p>
+            </Bubble>
             {hint && <p className="text-sm mt-2">💡 {exercise.hint}</p>}
             {(hint || outcome) && <p className="text-sm text-muted mt-2">{exercise.explanation}</p>}
-            {error && <p className="text-sm text-danger mt-2">{error}</p>}
+            {error && <p className="text-sm text-danger mt-2" role="alert">{error}</p>}
             <div className="grid grid-cols-2 gap-2 mt-3">
               <button className="btn btn-gray" onClick={() => setHint(!hint)}>💡 Hint</button>
               <button className="btn btn-gray" disabled={!!outcome || busy} onClick={showMove}>Show move</button>
@@ -218,7 +218,7 @@ export default function EndgamesPage() {
           <div className="panel p-3 space-y-2">
             <button className="btn btn-gold w-full" disabled={busy} onClick={() => generate(randomEndgame)}>🎲 Random endgame</button>
             <div className="flex gap-2">
-              <input className="input font-mono" placeholder="Custom position (FEN)" value={custom} onChange={(e) => setCustom(e.target.value)} />
+              <input className="input font-mono" placeholder="Custom position (FEN)" aria-label="Custom position FEN" value={custom} onChange={(e) => setCustom(e.target.value)} />
               <button className="btn btn-gray" disabled={busy || !custom.trim()} onClick={() => generate(() => toExercise(new Chess(custom.trim()).fen(), "Custom practice"))}>Play</button>
             </div>
             <p className="text-xs text-muted">Build a custom position in <Link href="/analysis" className="underline">Analysis</Link> and copy its FEN.</p>

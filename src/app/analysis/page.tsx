@@ -192,7 +192,7 @@ function Analyzer() {
                     </button>
                   ))}
                 </div>
-                <select className="input mt-3" value={turn} onChange={(e) => setTurn(e.target.value)}>
+                <select className="input mt-3" aria-label="Side to move" value={turn} onChange={(e) => setTurn(e.target.value)}>
                   <option value="w">White to move</option>
                   <option value="b">Black to move</option>
                 </select>
@@ -224,14 +224,14 @@ function Analyzer() {
                 </div>
               </>
             )}
-            {error && <p className="text-sm text-danger mt-2">{error}</p>}
+            {error && <p className="text-sm text-danger mt-2" role="alert">{error}</p>}
           </div>
           <div className="panel p-4 space-y-2">
-            <textarea className="input font-mono" rows={3} placeholder="Paste a FEN or PGN…" value={text} onChange={(e) => setText(e.target.value)} />
+            <textarea className="input font-mono" rows={3} placeholder="Paste a FEN or PGN…" aria-label="FEN or PGN to analyze" value={text} onChange={(e) => setText(e.target.value)} />
             <button className="btn btn-gray w-full" onClick={loadText} disabled={!text.trim()}>Load</button>
             <input className="input font-mono !text-xs" readOnly value={fen} onFocus={(e) => e.target.select()} aria-label="Current FEN" />
             <div className="flex gap-2">
-              <input className="input" placeholder="Position name" value={name} onChange={(e) => setName(e.target.value)} />
+              <input className="input" placeholder="Position name" aria-label="Position name" value={name} onChange={(e) => setName(e.target.value)} />
               <button className="btn btn-gold" onClick={save}>Save</button>
             </div>
             {saved.map((p) => (

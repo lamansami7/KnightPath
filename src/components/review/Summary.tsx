@@ -22,9 +22,9 @@ export default function Summary({ game, review, fens, ply, keyMoments, onSelect,
     <div className="p-3 page-enter">
       <EvalGraph review={review} ply={ply} onSelect={onSelect} />
       <div className="grid grid-cols-[1fr_auto_1fr] gap-2 my-3 items-center text-center">
-        <div><p className="text-xs text-muted truncate">{game.whiteName}</p><p className="mx-auto mt-1 w-24 rounded bg-white py-2 text-2xl font-black text-black"><CountUp value={review.accuracyWhite} /></p></div>
+        <div><p className="text-xs text-muted truncate">{game.whiteName}</p><p className="mx-auto mt-1 w-24 rounded bg-surface py-2 text-2xl font-black text-surface-ink"><CountUp value={review.accuracyWhite} /></p></div>
         <p className="text-xs font-bold text-muted">Accuracy</p>
-        <div><p className="text-xs text-muted truncate">{game.blackName}</p><p className="mx-auto mt-1 w-24 rounded bg-[#403d39] py-2 text-2xl font-black text-white"><CountUp value={review.accuracyBlack} /></p></div>
+        <div><p className="text-xs text-muted truncate">{game.blackName}</p><p className="mx-auto mt-1 w-24 rounded bg-bubble-dark py-2 text-2xl font-black text-surface"><CountUp value={review.accuracyBlack} /></p></div>
       </div>
       {(Object.keys(CLASSES) as Classification[]).filter((c) => c !== "forced").map((cls, i) => (
         <div key={cls} className="rise grid grid-cols-[3rem_1fr_3rem] items-center py-[3px] text-sm font-bold" style={{ animationDelay: `${i * 35}ms` }}>

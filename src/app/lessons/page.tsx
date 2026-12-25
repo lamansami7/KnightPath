@@ -1,10 +1,10 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import Board from "@/components/Board";
-import { Chips, PageTitle, Progress } from "@/components/ui";
+import { Bubble, Chips, ErrorState, PageTitle, Progress } from "@/components/ui";
 import { COURSES, LESSONS, LESSON_DEMOS, LESSON_TASKS, type Lesson } from "@/lib/chess/lessons";
 import { getJson, postJson } from "@/lib/api-client";
 import { play } from "@/lib/sound";
@@ -15,12 +15,20 @@ function Lessons() {
   const lesson = LESSONS.find((l) => l.id === id);
   const [level, setLevel] = useState("All");
   const [done, setDone] = useState<Set<string>>(new Set());
+  const [progressError, setProgressError] = useState("");
+  const [progressLoaded, setProgressLoaded] = useState(false);
 
-  useEffect(() => {
+  const loadProgress = useCallback(() => {
     getJson<{ progress: { kind: string; itemId: string; completed: boolean }[] }>("/api/progress")
-      .then((r) => setDone(new Set(r.progress.filter((p) => p.kind === "lesson" && p.completed).map((p) => p.itemId))))
-      .catch(() => {});
+      .then((r) => {
+        setDone(new Set(r.progress.filter((p) => p.kind === "lesson" && p.completed).map((p) => p.itemId)));
+        setProgressError("");
+      })
+      .catch((e) => setProgressError(e instanceof Error ? e.message : "Could not load lesson progress."))
+      .finally(() => setProgressLoaded(true));
   }, []);
+
+  useEffect(() => loadProgress(), [loadProgress]);
 
   if (lesson) {
     const next = LESSONS[LESSONS.indexOf(lesson) + 1];
@@ -36,8 +44,9 @@ function Lessons() {
   }
   return (
     <div className="space-y-4">
-      <PageTitle title="Lessons" sub={`${done.size} of ${LESSONS.length} completed`} />
-      <Chips value={level} onChange={setLevel} options={["All", "Beginner", "Elementary", "Intermediate", "Advanced", "Expert"].map((l) => [l, l] as const)} />
+      <PageTitle title="Lessons" sub={progressError ? "Lesson progress is unavailable." : progressLoaded ? `${done.size} of ${LESSONS.length} completed` : "Loading lesson progress…"} />
+      {progressError && <ErrorState message={progressError} onRetry={loadProgress} />}
+      <Chips label="Lesson level" value={level} onChange={setLevel} options={["All", "Beginner", "Elementary", "Intermediate", "Advanced", "Expert"].map((l) => [l, l] as const)} />
       {COURSES.map((course) => {
         const lessons = course.lessons.map((id) => LESSONS.find((l) => l.id === id)!).filter((l) => level === "All" || l.level === level);
         const complete = course.lessons.filter((id) => done.has(id)).length;
@@ -76,10 +85,10 @@ function Demo({ demo }: { demo: (typeof LESSON_DEMOS)[string] }) {
       <h2 className="font-extrabold">Demonstration</h2>
       <p className="text-sm text-muted">{demo.note}</p>
       <div className="max-w-sm mx-auto mt-3"><Board fen={chess.fen()} lastMove={last} /></div>
-      <p className="text-center text-sm font-bold mt-2 min-h-5">{demo.moves.slice(0, step).join(" ")}</p>
+      <p className="text-center text-sm font-bold mt-2 min-h-5" aria-live="polite">{demo.moves.slice(0, step).join(" ")}</p>
       <div className="flex justify-center gap-2 mt-2">
-        <button className="btn btn-gray" disabled={!step} onClick={() => setStep(0)}>↺</button>
-        <button className="btn btn-gray" disabled={!step} onClick={() => setStep(step - 1)}>◀ Back</button>
+        <button type="button" aria-label="Restart demonstration" className="btn btn-gray" disabled={!step} onClick={() => setStep(0)}>↺</button>
+        <button type="button" className="btn btn-gray" disabled={!step} onClick={() => setStep(step - 1)}>◀ Back</button>
         <button className="btn btn-gold" disabled={step >= demo.moves.length} onClick={() => setStep(step + 1)}>Next move ▶</button>
       </div>
     </section>
@@ -136,9 +145,9 @@ function LessonView({ lesson, onBack, onNext, onDone }: { lesson: Lesson; onBack
           <div className="max-w-md mx-auto mt-3">
             <Board fen={taskFen?.fen ?? task.fen} lastMove={taskFen} orientation={task.fen.split(" ")[1] as "w" | "b"} movable={taskState === "open" ? "both" : null} onMove={onMove} />
           </div>
-          <p className={`text-center font-bold mt-2 ${taskState === "solved" ? "text-gold" : taskState === "wrong" ? "text-danger" : "text-muted"}`}>
+          <Bubble tone={taskState === "solved" ? "success" : taskState === "wrong" ? "danger" : "light"} live className="text-center font-bold mt-2">
             {taskState === "solved" ? "✓ Correct!" : taskState === "wrong" ? "Not that one. Try again." : "Make the move on the board."}
-          </p>
+          </Bubble>
         </section>
       )}
       <section className="panel p-5">
@@ -146,10 +155,10 @@ function LessonView({ lesson, onBack, onNext, onDone }: { lesson: Lesson; onBack
         <ul className="list-disc pl-5 mt-2 text-sm space-y-1">{lesson.keyPoints.map((k) => <li key={k}>{k}</li>)}</ul>
         <h2 className="font-extrabold mt-5">Quiz</h2>
         {lesson.quiz.map((q, qi) => (
-          <div key={q.question} className="mt-3">
+          <div key={q.question} className="mt-3" role="radiogroup" aria-label={q.question}>
             <p className="text-sm font-bold">{q.question}</p>
             {q.options.map((o, oi) => (
-              <button key={o} disabled={submitted} onClick={() => setAnswers({ ...answers, [qi]: oi })} className={`block w-full text-left rounded-md px-3 py-2 mt-1.5 text-sm border-2 bg-panel2 ${submitted && oi === q.answer ? "border-gold" : submitted && answers[qi] === oi ? "border-[#fa412d]" : answers[qi] === oi ? "border-gold" : "border-transparent"}`}>{o}</button>
+              <button type="button" role="radio" aria-checked={answers[qi] === oi} key={o} disabled={submitted} onClick={() => setAnswers({ ...answers, [qi]: oi })} className={`block w-full text-left rounded-md px-3 py-2 mt-1.5 text-sm border-2 bg-panel2 ${submitted && oi === q.answer ? "border-gold" : submitted && answers[qi] === oi ? "border-danger" : answers[qi] === oi ? "border-gold" : "border-transparent"}`}>{o}</button>
             ))}
             {submitted && <p className="text-sm text-muted mt-1">{q.explanation}</p>}
           </div>

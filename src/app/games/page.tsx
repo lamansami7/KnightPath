@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
-import { Chips, Empty, PageTitle } from "@/components/ui";
+import { Chips, Empty, ErrorState, PageTitle, Skeleton } from "@/components/ui";
 import { deleteJson, patchJson } from "@/lib/api-client";
 import { reviewGame } from "@/lib/chess/review";
 import { opponentOf, opponentRating, userResult, type GameRow } from "@/lib/types";
@@ -94,9 +94,9 @@ export default function GamesPage() {
       </PageTitle>
 
       <div className="panel p-3 space-y-2">
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
           <input className="input" placeholder="Search opponent or opening…" aria-label="Search games" value={f.q} onChange={(e) => set({ q: e.target.value })} />
-          <select className="input !w-auto" value={f.sort} onChange={(e) => set({ sort: e.target.value })} aria-label="Sort games">
+          <select className="input sm:!w-auto" value={f.sort} onChange={(e) => set({ sort: e.target.value })} aria-label="Sort games">
             <option value="newest">Newest first</option>
             <option value="oldest">Oldest first</option>
             <option value="opponent">Strongest opponent</option>
@@ -112,8 +112,8 @@ export default function GamesPage() {
           <Chips value={f.status} onChange={(status) => set({ status })} options={[["", "All"], ["yes", "Reviewed"], ["no", "Not reviewed"]]} />
         </div>
         <div className="flex flex-wrap gap-2 items-center text-sm text-muted">
-          From <input type="date" className="input !w-auto" value={f.from} onChange={(e) => set({ from: e.target.value })} />
-          to <input type="date" className="input !w-auto" value={f.to} onChange={(e) => set({ to: e.target.value })} />
+          From <input type="date" aria-label="Games from date" className="input !w-auto" value={f.from} onChange={(e) => set({ from: e.target.value })} />
+          to <input type="date" aria-label="Games to date" className="input !w-auto" value={f.to} onChange={(e) => set({ to: e.target.value })} />
         </div>
       </div>
 
@@ -134,14 +134,14 @@ export default function GamesPage() {
             {games.length > 0 && <a download className="btn btn-gray text-sm" href="/api/games/export">Export all</a>}
           </>
         )}
-        {job && <span className="text-sm font-bold text-gold">{job}</span>}
+        {job && <span className="text-sm font-bold text-gold" role={running ? "status" : "alert"}>{job}</span>}
         {running && <button className="text-sm text-muted underline" onClick={() => abort.current?.abort()}>Stop</button>}
       </div>
 
-      {error && <p className="text-danger">{error}</p>}
+      {error && <ErrorState message={error} onRetry={() => void reload()} />}
       {loading || (syncing && !games.length) ? (
-        <p className="text-muted">Loading games…</p>
-      ) : !list.length ? (
+        <div className="panel p-4" aria-busy="true"><p className="text-sm font-bold text-muted mb-3" role="status">Loading games…</p><Skeleton rows={4} /></div>
+      ) : error ? null : !list.length ? (
         <Empty icon="♟️" title={games.length ? "No games match these filters" : "No games yet"} href="/connect" action="Import games" />
       ) : (
         <div className="panel overflow-hidden">

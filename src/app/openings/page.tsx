@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Chess, type Move } from "chess.js";
 import Board from "@/components/Board";
-import { BoardLayout, Chips, Progress } from "@/components/ui";
+import { BoardLayout, Bubble, Chips, Progress } from "@/components/ui";
 import { useProgress } from "@/components/useProgress";
 import { OPENINGS } from "@/lib/chess/openings";
 import { postJson } from "@/lib/api-client";
@@ -75,7 +75,7 @@ function Openings() {
         <>
           <div className="panel p-4">
             <h1 className="text-xl font-extrabold">Openings</h1>
-            <select className="input mt-3 font-bold" value={id} onChange={(e) => { setId(e.target.value); setLineIdx(0); reset("learn"); }}>
+            <select className="input mt-3 font-bold" aria-label="Opening" value={id} onChange={(e) => { setId(e.target.value); setLineIdx(0); reset("learn"); }}>
               {OPENINGS.map((o) => <option key={o.id} value={o.id}>{OPENINGS_DONE(learned, o) ? "✓ " : ""}{o.name} ({o.color === "white" ? "White" : "Black"}, {o.difficulty})</option>)}
             </select>
             <p className="text-sm text-muted mt-2">{opening.summary}</p>
@@ -105,7 +105,7 @@ function Openings() {
               </div>
             ) : (
               <>
-                <p className="mt-3 rounded-lg bg-white text-[#262421] p-3 text-sm font-bold">{done ? `Line complete with ${mistakes} mistake${mistakes === 1 ? "" : "s"}! 🎉` : message || `Play ${opening.color}'s moves from memory.`}</p>
+                <Bubble tone={done ? "success" : message.startsWith("✕") ? "danger" : "light"} live className="mt-3 text-sm font-bold">{done ? `Line complete with ${mistakes} mistake${mistakes === 1 ? "" : "s"}! 🎉` : message || `Play ${opening.color}'s moves from memory.`}</Bubble>
                 <button className="btn btn-gray w-full mt-2" onClick={() => reset("train")}>Start over</button>
               </>
             )}

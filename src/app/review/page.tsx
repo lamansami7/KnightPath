@@ -2,17 +2,18 @@
 
 import { useGames, useAccount } from "@/components/account";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
-import { Empty, PageTitle } from "@/components/ui";
+import { Empty, ErrorState, PageTitle, Skeleton } from "@/components/ui";
 
 export default function ReviewIndex() {
-  const { games, loading } = useGames();
+  const { games, loading, error, reload } = useGames();
   const { syncing, syncNote } = useAccount();
   return (
     <div className="space-y-4">
       <PageTitle title="Game Review" sub={syncNote || "Pick a game. Stockfish rates every move: Brilliant, Great, Best… Mistake, Miss, Blunder."} />
+      {error && <ErrorState message={error} onRetry={() => void reload()} />}
       {loading || (syncing && !games.length) ? (
-        <p className="text-muted">Loading your games…</p>
-      ) : !games.length ? (
+        <div className="panel p-4" aria-busy="true"><p className="text-sm font-bold text-muted mb-3" role="status">Loading your games…</p><Skeleton rows={4} /></div>
+      ) : error ? null : !games.length ? (
         <Empty icon="♟️" title="No games yet" href="/connect" action="Sync Chess.com" />
       ) : (
         <div className="panel overflow-hidden">

@@ -14,6 +14,34 @@
   --gold-lo: #a9822f;
   --sq-light: #ebecd0;
   --sq-dark: #739552;
+  --success: #81b64c;
+  --success-hi: #93c95e;
+  --warning: #f7c631;
+  --warning-hi: #ffd84a;
+  --danger: #ff6b5e;
+  --danger-hi: #ff8579;
+  --info: #5c8bb0;
+  --info-hi: #8db7d4;
+  --win: var(--success);
+  --draw: #8b93a7;
+  --loss: var(--danger);
+  --on-success: #17120a;
+  --on-warning: #17120a;
+  --on-danger: #17120a;
+  --on-info: #102433;
+  --success-ink: #3f6925;
+  --warning-ink: #8a6500;
+  --danger-ink: #a92f27;
+  --info-ink: #285575;
+  --surface: #f4f3f2;
+  --surface-ink: #262421;
+  --bubble-dark: #403d39;
+  --accent-ink: #17120a;
+  --sidebar-ink: #f2f4f8;
+  --sidebar-muted: #aab3c7;
+  --sidebar-faint: #8b94a9;
+  --sidebar-line: #252f45;
+  --sidebar-active: #ecd08a;
 }
 :root.charcoal {
   --bg: #302e2b;
@@ -23,6 +51,7 @@
   --muted: #a8a6a3;
   --line: #3e3c39;
   --sidebar: #21201d;
+  --sidebar-line: #3e3c39;
 }
 :root.light {
   --bg: #eef0f5;
@@ -36,6 +65,19 @@
   --gold: #a57c22;
   --gold-hi: #c19737;
   --gold-lo: #7d5d17;
+  --success: #4f7f2f;
+  --success-hi: #3f6925;
+  --warning: #8a6500;
+  --warning-hi: #6f5100;
+  --danger: #c43d32;
+  --danger-hi: #a92f27;
+  --info: #356b91;
+  --info-hi: #285575;
+  --on-success: #ffffff;
+  --on-warning: #ffffff;
+  --on-danger: #ffffff;
+  --on-info: #ffffff;
+  --sidebar-line: #252f45;
 }
 :root[data-board="brown"] { --sq-light: #f0d9b5; --sq-dark: #b58863; }
 :root[data-board="blue"] { --sq-light: #eae9d2; --sq-dark: #4b7399; }
@@ -50,10 +92,41 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
-  --color-green: #81b64c;
+  --color-green: var(--success);
+  --color-success: var(--success);
+  --color-success-hi: var(--success-hi);
+  --color-warning: var(--warning);
+  --color-warning-hi: var(--warning-hi);
   --color-gold: var(--gold);
-  --color-danger: #ff6b5e;
+  --color-gold-hi: var(--gold-hi);
+  --color-gold-lo: var(--gold-lo);
+  --color-danger: var(--danger);
+  --color-danger-hi: var(--danger-hi);
+  --color-info: var(--info);
+  --color-info-hi: var(--info-hi);
+  --color-win: var(--win);
+  --color-draw: var(--draw);
+  --color-loss: var(--loss);
+  --color-on-success: var(--on-success);
+  --color-on-warning: var(--on-warning);
+  --color-on-danger: var(--on-danger);
+  --color-on-info: var(--on-info);
+  --color-success-ink: var(--success-ink);
+  --color-warning-ink: var(--warning-ink);
+  --color-danger-ink: var(--danger-ink);
+  --color-info-ink: var(--info-ink);
+  --color-surface: var(--surface);
+  --color-surface-ink: var(--surface-ink);
+  --color-bubble-dark: var(--bubble-dark);
+  --color-accent-ink: var(--accent-ink);
   --color-sidebar: var(--sidebar);
+  --color-sidebar-ink: var(--sidebar-ink);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-faint: var(--sidebar-faint);
+  --color-sidebar-line: var(--sidebar-line);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-focus: var(--gold);
+  --radius-card: 0.75rem;
 }
 
 body {
@@ -107,6 +180,36 @@ button, a, select, label { -webkit-tap-highlight-color: transparent; }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--panel3); border-radius: 8px; }
+
+/* ───────────────────────────────────────────────────────────────
+   KnightPath design system — reusable surfaces and accessible shell
+   The chessboard (Board.tsx) and public/pieces/* are intentionally
+   untouched; nothing below affects square or piece styling.
+   ─────────────────────────────────────────────────────────────── */
+@layer components {
+  /* Coach / message bubble (light "paper" note). */
+  .bubble { background: var(--surface); color: var(--surface-ink); border-radius: 0.875rem; }
+  .bubble-dark { background: var(--bubble-dark); color: var(--surface); border-radius: 0.875rem; }
+  .bubble-success { background: var(--success); color: var(--on-success); border-radius: 0.875rem; }
+  .bubble-danger { background: var(--danger); color: var(--on-danger); border-radius: 0.875rem; }
+  .bubble-warning { background: var(--warning); color: var(--on-warning); border-radius: 0.875rem; }
+  .bubble-info { background: var(--info); color: var(--on-info); border-radius: 0.875rem; }
+  /* Small status / category badge. */
+  .tag { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold; }
+  /* Keyboard shortcut hint. */
+  .kbd { @apply inline-flex items-center rounded border border-line bg-panel2 px-1.5 py-0.5 font-mono text-xs text-muted; }
+  /* Compact statistic card. */
+  .stat { @apply rounded-xl bg-panel2 p-4; }
+  /* Hairline divider. */
+  .divider { @apply border-t border-line; }
+
+  /* Accessible skip link: hidden until focused. */
+  .skip-link { @apply absolute left-2 -top-16 z-[100] rounded-lg bg-gold px-3 py-2 font-bold text-[#17120a] transition-all; }
+  .skip-link:focus { top: 0.5rem; }
+
+  /* Spinner. */
+  .spinner { @apply inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

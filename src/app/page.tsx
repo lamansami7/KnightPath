@@ -7,7 +7,7 @@ import Board from "@/components/Board";
 import GameRowView, { GameTableHead } from "@/components/GameRowView";
 import { BarChart, Donut, LineChart } from "@/components/charts";
 import { Icons, type IconName } from "@/components/icons";
-import { Chips, Skeleton } from "@/components/ui";
+import { Chips, Empty, ErrorState, Skeleton } from "@/components/ui";
 import { useProgress } from "@/components/useProgress";
 import { LESSONS } from "@/lib/chess/lessons";
 import { detectWeaknesses } from "@/lib/chess/weaknesses";
@@ -36,8 +36,8 @@ const QUICK: [string, string, IconName][] = [["Play a bot", "/play", "play"], ["
 
 export default function Dashboard() {
   const { user, ratings, syncing, syncNote, syncError, sync } = useAccount();
-  const { games, loading } = useGames(true);
-  const { progress, logs } = useProgress();
+  const { games, loading, error, reload } = useGames(true);
+  const { progress, logs, error: progressError, reload: reloadProgress } = useProgress();
   const [picked, setPicked] = useState<TimeClass | null>(null);
 
   const weaknesses = useMemo(() => detectWeaknesses(games), [games]);
@@ -67,26 +67,28 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-4">
+      {error && <ErrorState message={error} onRetry={() => void reload()} />}
+      {progressError && <ErrorState message={progressError} onRetry={reloadProgress} />}
       <header className="panel p-4 sm:p-5 flex flex-wrap items-center gap-4 rise bg-gradient-to-r from-panel to-panel2">
         {user?.avatar ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={user.avatar} alt="" className="w-16 h-16 rounded-xl ring-2 ring-gold/60" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <span className="w-16 h-16 rounded-xl bg-white p-1"><img src="/pieces/neo/wN.svg" alt="" /></span>
+          <span className="w-16 h-16 rounded-xl bg-surface p-1"><img src="/pieces/neo/wN.svg" alt="" /></span>
         )}
         <div className="flex-1 min-w-52">
           <p className="text-xs font-bold uppercase tracking-widest text-gold">Your personal chess coach. Your path to mastery.</p>
           <h1 className="text-2xl font-black">Welcome back{user?.chesscomUsername ? `, ${user.chesscomUsername}` : ""}</h1>
-          <p className="flex items-center gap-2 text-sm text-muted">
-            <span className={`w-2 h-2 rounded-full ${syncError ? "bg-danger" : user?.chesscomUsername ? "bg-green" : "bg-muted"}`} />
+          <p className="flex items-center gap-2 text-sm text-muted" aria-live="polite">
+            <span aria-hidden="true" className={`w-2 h-2 rounded-full ${syncError ? "bg-danger" : user?.chesscomUsername ? "bg-success" : "bg-muted"}`} />
             {syncError ? <span className="text-danger">{syncError}</span> : syncing ? syncNote : user?.chesscomUsername ? `Chess.com connected${user.lastSyncAt ? ` · synced ${timeAgo(user.lastSyncAt)}` : ""}` : "Chess.com not connected"}
           </p>
         </div>
         {ratings && CLASSES.filter((k) => ratings[k]).map((k) => (
           <div key={k} className="rounded-lg bg-panel3/60 px-5 py-2 text-center">
             <p className="text-2xl font-black">{ratings[k]}</p>
-            <p className="text-xs text-muted capitalize">{k}</p>
+            <p className="text-xs text-muted capitalize">{k} rating</p>
           </div>
         ))}
         {user?.chesscomUsername ? (
@@ -100,7 +102,7 @@ export default function Dashboard() {
         <Section title="Today's training" action={["Full plan", "/training"]}>
           {plan.map((item) => (
             <Link key={item.activity} href={item.href} className="mb-2 last:mb-0 flex items-center gap-3 rounded-lg bg-panel2 p-3 hover:bg-panel3">
-              <span className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs font-black ${item.done >= item.target ? "bg-green text-white" : "border-2 border-gold/50"}`}>{item.done >= item.target ? "✓" : ""}</span>
+              <span className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs font-black ${item.done >= item.target ? "bg-success text-on-success" : "border-2 border-gold/50"}`}>{item.done >= item.target ? "✓" : ""}</span>
               <span className="flex-1 text-sm font-bold">{item.label}</span>
               <span className="text-xs text-muted">{Math.min(item.done, item.target)}/{item.target}</span>
             </Link>
@@ -176,8 +178,10 @@ export default function Dashboard() {
               <GameTableHead />
               {games.slice(0, 6).map((g) => <GameRowView key={g.id} game={g} />)}
             </>
-          ) : (
-            <p className="p-4 text-sm text-muted">No games imported yet. <Link href="/connect" className="text-gold font-bold">Connect Chess.com</Link></p>
+          ) : error ? null : (
+            <Empty inline icon="♟️" title="No games imported yet" href="/connect" action="Connect Chess.com">
+              Import a game to unlock reviews, weakness reports, and personalized training.
+            </Empty>
           )}
         </section>
         <div className="space-y-4">

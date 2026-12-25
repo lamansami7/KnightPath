@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useAccount, useGames } from "@/components/account";
-import { Chips, ClassIcon, CountUp, Empty, PageTitle, Progress } from "@/components/ui";
+import { Chips, ClassIcon, CountUp, Empty, ErrorState, PageTitle, Progress, Skeleton, Stat } from "@/components/ui";
 import { BarChart, Donut, LineChart } from "@/components/charts";
 import { useProgress } from "@/components/useProgress";
 import { THEMES } from "@/lib/chess/puzzles";
@@ -47,9 +47,9 @@ function Bar({ label, games }: { label: string; games: GameRow[] }) {
     <div className="mt-2">
       <p className="flex justify-between text-sm"><b className="truncate">{label}</b><span className="text-muted shrink-0">{total} game{total === 1 ? "" : "s"} · {s.winRate}% won{s.accuracy != null && ` · ${s.accuracy} accuracy`}</span></p>
       <div className="flex h-3 rounded overflow-hidden mt-1">
-        <div className="bg-[#81b64c]" style={{ width: `${(s.wins / total) * 100}%` }} />
-        <div className="bg-[#8b8987]" style={{ width: `${(s.draws / total) * 100}%` }} />
-        <div className="bg-[#fa412d]" style={{ width: `${(s.losses / total) * 100}%` }} />
+        <div className="bg-success" style={{ width: `${(s.wins / total) * 100}%` }} />
+        <div className="bg-draw" style={{ width: `${(s.draws / total) * 100}%` }} />
+        <div className="bg-danger" style={{ width: `${(s.losses / total) * 100}%` }} />
       </div>
     </div>
   );
@@ -57,7 +57,7 @@ function Bar({ label, games }: { label: string; games: GameRow[] }) {
 
 export default function StatsPage() {
   const { ratings } = useAccount();
-  const { games, loading } = useGames(true);
+  const { games, loading, error, reload } = useGames(true);
   const [days, setDays] = useState(0);
   const progress = useProgress();
 
@@ -84,8 +84,9 @@ export default function StatsPage() {
     };
   }, [current, progress.attempts]);
 
-  if (loading) return <p className="text-muted">Loading…</p>;
-  if (!games.length) return <Empty icon="📈" title="No statistics yet" href="/connect" action="Import games" />;
+  if (loading) return <div className="space-y-4"><PageTitle title="Statistics" sub="Loading your performance data." /><div className="panel p-4" aria-busy="true"><Skeleton rows={4} /></div></div>;
+  if (error) return <ErrorState message={error} onRetry={() => void reload()} />;
+  if (!games.length) return <Empty icon="📈" title="No statistics yet" href="/connect" action="Import games">Import at least one game to see ratings, accuracy, and training trends.</Empty>;
 
   const openings = [...new Set(current.map((g) => g.opening?.split(":")[0]).filter(Boolean) as string[])]
     .map((name) => ({ name, list: current.filter((g) => g.opening?.startsWith(name)) }))
@@ -103,11 +104,12 @@ export default function StatsPage() {
   return (
     <div className="space-y-4">
       <PageTitle title="Statistics" sub="Calculated from your imported games.">
-        <Chips value={days} onChange={setDays} options={[[0, "All time"], [7, "7 days"], [30, "30 days"], [90, "90 days"]]} />
+        <Chips label="Statistics period" value={days} onChange={setDays} options={[[0, "All time"], [7, "7 days"], [30, "30 days"], [90, "90 days"]]} />
       </PageTitle>
+      {progress.error && <ErrorState message={progress.error} onRetry={progress.reload} />}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {cards.map(([label, value, note]) => (
-          <div key={label} className="panel p-4"><p className="text-xs text-muted font-bold">{label}</p><p className="text-2xl font-extrabold">{value}</p><p className="text-xs text-muted">{note}</p></div>
+          <Stat key={label} label={label} value={value} note={note} />
         ))}
       </div>
 
@@ -115,7 +117,7 @@ export default function StatsPage() {
         <div className="panel p-5 flex flex-wrap items-center gap-8 rise">
           <Donut wins={s.wins} draws={s.draws} losses={s.losses} size={160} />
           <div className="flex-1 min-w-48 grid grid-cols-3 gap-3 text-center">
-            {([["Won", s.wins, "text-green"], ["Drawn", s.draws, "text-muted"], ["Lost", s.losses, "text-danger"]] as const).map(([label, n, color]) => (
+            {([["Won", s.wins, "text-success"], ["Drawn", s.draws, "text-muted"], ["Lost", s.losses, "text-danger"]] as const).map(([label, n, color]) => (
               <div key={label} className="rounded-lg bg-panel2 py-4">
                 <p className={`text-3xl font-black ${color}`}><CountUp value={n} /></p>
                 <p className="text-sm font-bold text-muted">{label}</p>

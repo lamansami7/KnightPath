@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import Link from "next/link";
 import { Chess } from "chess.js";
 import Board, { Piece, type Arrow, type Badge } from "./Board";
-import { BoardLayout, Captured, Chips, ClassIcon, PlayerStrip, San } from "./ui";
+import { BoardLayout, Bubble, Captured, Chips, ClassIcon, Clock, MoveHistory, PlayerStrip } from "./ui";
 import GameOver from "./GameOver";
 import { Icons } from "./icons";
 import { useAccount } from "./account";
@@ -40,7 +40,7 @@ function Face({ bot, size }: { bot: Bot; size: number }) {
       ))}
       <rect x="7" y="7" width="34" height="34" rx="4" fill="#4a4845" stroke="#c9c7c5" strokeWidth="2" />
       <text x="24" y="31" textAnchor="middle" fontSize="19" fontWeight="900" fill="#d6d5d4">{eloLevel(bot.elo)}</text>
-      <path d="M32 9h7v7z" fill="#81b64c" />
+      <path d="M32 9h7v7z" fill="var(--success)" />
     </svg>
   );
 }
@@ -318,8 +318,10 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
         name={mine ? myName : bot.name}
         rating={mine ? (ratings?.rapid ?? null) : bot.elo}
         avatar={mine ? (user?.avatar ?? null) : <Face bot={bot} size={40} />}
+        color={color}
+        active={phase === "playing" && chess.turn() === color}
         extra={phase !== "setup" && <Captured fen={shownFen} color={color} />}
-        right={timed && phase !== "setup" && <span className={`inline-block min-w-24 text-right rounded px-3 py-1.5 text-2xl font-extrabold font-mono transition-colors ${chess.turn() === color && phase === "playing" ? (clocks[color] < 20000 ? "bg-[#fa412d] text-white" : "bg-white text-black") : "bg-panel text-muted"}`}>{clock(clocks[color])}</span>}
+        right={timed && phase !== "setup" && <Clock value={clock(clocks[color])} label={`${mine ? "Your" : `${bot.name}'s`} clock`} active={phase === "playing" && chess.turn() === color} low={clocks[color] < 20000} />}
       />
     );
   };
@@ -337,7 +339,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
           <p className="mt-2 text-[17px] font-extrabold whitespace-nowrap">{bot.name} <span className="ml-1 text-muted font-medium">{bot.elo}</span></p>
         </div>
         <div className="flex-1 min-w-0">
-          <p key={chat || bot.line} className="relative rounded-xl rounded-tl-none bg-white px-3 py-2 text-sm text-[#262421] pop">{phase === "setup" ? bot.line : chat}</p>
+          <Bubble key={chat || bot.line} tone="light" tail live className="relative px-3 py-2 text-sm pop">{phase === "setup" ? bot.line : chat}</Bubble>
           {bot.style && bot.image && <p className="mt-1.5 text-xs font-bold text-muted">{STYLE_LABEL[bot.style]}</p>}
         </div>
       </div>
@@ -354,7 +356,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
                   <span className="text-sm font-medium text-muted">{g.bots.length} bots</span>
                 </button>
                 {openGroup === g.title && (
-                  <div className="grid grid-cols-5 gap-1.5 p-2">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 p-2">
                     {g.bots.map((b, i) => (
                       <button key={b.name} onClick={() => { setBot(b); play("move"); }} aria-label={`${b.name} ${b.elo}`} title={`${b.name} · ${b.elo}`} style={{ animationDelay: `${i * 30}ms` }} className={`rise rounded-lg border-[3px] transition hover:-translate-y-1 ${bot.name === b.name && bot.elo === b.elo ? "border-gold" : "border-transparent"}`}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -369,7 +371,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
             <div className="rounded-lg bg-panel2 px-4 py-3">
               <p className="flex justify-between font-extrabold"><span>Engine</span><span className="text-sm font-medium text-muted">25 bots</span></p>
               <div className="relative mt-4 h-8">
-                {MARKS.map(([v, l]) => <span key={v} className="absolute top-[9px] h-2.5 w-px bg-[#81b64c]" style={{ left: `calc(14px + (100% - 28px) * ${(l - 1) / 24})` }} />)}
+                {MARKS.map(([v, l]) => <span key={v} className="absolute top-[9px] h-2.5 w-px bg-success" style={{ left: `calc(14px + (100% - 28px) * ${(l - 1) / 24})` }} />)}
                 <input type="range" min={1} max={25} value={level} onChange={(e) => { setBot(engineBot(Number(e.target.value))); play("tick"); }} className="rating-slider absolute top-3" style={{ "--fill": `${((level - 1) / 24) * 100}%` } as CSSProperties} aria-label="Engine level" aria-valuetext={`Level ${level}, rating ${levelElo(level)}`} />
               </div>
               <div className="relative h-4 text-[11px] text-muted">
@@ -411,17 +413,9 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
               </div>
             )}
             <p className="px-2 pb-1 text-xs font-bold text-muted truncate">{opening?.name ?? (sans.length ? "Middlegame" : "Starting position")}</p>
-            <div className="grid grid-cols-[2.5rem_1fr_1fr] gap-y-0.5 text-[15px] font-bold">
-              {sans.map((san, i) => (
-                <div key={i} className="contents">
-                  {i % 2 === 0 && <span className="text-muted font-normal py-1">{i / 2 + 1}.</span>}
-                  <button onClick={() => setView(i + 1)} className={`text-left rounded px-2 py-1 ${(view ?? sans.length) === i + 1 ? "bg-panel3" : "hover:bg-panel2"}`}><San san={san} color={i % 2 ? "b" : "w"} /></button>
-                </div>
-              ))}
-            </div>
-            {!sans.length && <p className="px-2 text-sm text-muted">{me === "w" ? "Your move. Drag or click a piece." : `${bot.name} moves first.`}</p>}
+            <MoveHistory moves={sans} selected={view ?? sans.length} onSelect={setView} empty={me === "w" ? "Your move. Drag or click a piece." : `${bot.name} moves first.`} className="text-[15px]" />
             {showEval && evaluation && <p className="text-sm text-muted mt-2">Evaluation: <b className="text-ink">{formatEval(evaluation)}</b></p>}
-            {error && <p className="mt-2 text-sm text-danger">{error} <button className="underline font-bold" onClick={() => { setError(""); setRetryBot((n) => n + 1); }}>Retry</button></p>}
+            {error && <div className="mt-2 rounded-lg border border-danger/40 p-3 text-sm text-danger" role="alert"><p>{error}</p><button type="button" className="mt-1 underline font-bold" onClick={() => { setError(""); setRetryBot((n) => n + 1); }}>Retry</button></div>}
           </div>
           <div className="p-3 space-y-2">
             <div className="grid grid-cols-5 gap-1.5">
@@ -436,7 +430,7 @@ export default function BotGame({ tabs }: { tabs: ReactNode }) {
                 <button className="btn btn-gray" disabled={!takebacks || !sans.some((_, i) => (i % 2 === 0) === (me === "w"))} onClick={takeback}>↩ Undo</button>
                 <button className="btn btn-gray" disabled={!hints || chess.turn() !== me} onClick={askHint}>💡 Hint</button>
                 <button
-                  className={`btn ${confirming ? "!bg-[#fa412d] text-white" : "btn-gray"}`}
+                  className={`btn ${confirming ? "!bg-danger text-on-danger" : "btn-gray"}`}
                   onClick={() => {
                     if (!sans.length) return setPhase("setup");
                     if (!confirming) return setConfirming(true);

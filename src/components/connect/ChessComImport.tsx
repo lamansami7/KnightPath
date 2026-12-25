@@ -153,7 +153,7 @@ export default function ChessComImport({ username, onUsername }: { username: str
                       {shown.map((g) => (
                         <label key={g.id} className={`flex items-center gap-2 rounded px-2 py-1.5 text-sm ${g.imported ? "opacity-50" : "hover:bg-panel3 cursor-pointer"}`}>
                           <input type="checkbox" className="accent-gold" disabled={g.imported} checked={g.imported || picked.has(g.id)} onChange={() => setPicked(toggle(picked, g.id))} />
-                          <span className={`w-2 h-2 rounded-full ${g.result === "win" ? "bg-green" : g.result === "loss" ? "bg-danger" : "bg-muted"}`} title={g.result} />
+                          <span role="img" aria-label={g.result} className={`w-2 h-2 rounded-full ${g.result === "win" ? "bg-success" : g.result === "loss" ? "bg-danger" : "bg-muted"}`} />
                           <span className="flex-1 truncate font-bold">{g.color === "w" ? "♔" : "♚"} vs {g.opponent} <span className="text-muted font-normal">({g.opponentRating})</span></span>
                           <span className="text-muted text-xs capitalize hidden sm:block">{g.timeClass}</span>
                           <span className="text-muted text-xs">{g.imported ? "Imported" : new Date(g.date).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
@@ -170,7 +170,7 @@ export default function ChessComImport({ username, onUsername }: { username: str
 
           {progress && (
             <div role="status">
-              <Progress value={progress.done} max={progress.total} />
+              <Progress value={progress.done} max={progress.total} label="Chess.com import progress" />
               <p className="text-sm text-muted mt-1">{progress.done < progress.total ? `Importing month ${progress.done + 1} of ${progress.total}…` : "Finished."} {progress.imported} new game{progress.imported === 1 ? "" : "s"}.</p>
             </div>
           )}

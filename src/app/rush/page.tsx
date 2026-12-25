@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import Board from "@/components/Board";
-import { BoardLayout } from "@/components/ui";
+import { BoardLayout, Bubble } from "@/components/ui";
 import GameOver from "@/components/GameOver";
 import { postJson } from "@/lib/api-client";
 import { PUZZLES, type Puzzle } from "@/lib/chess/puzzles";
@@ -154,12 +154,12 @@ export default function RushPage() {
             ) : (
               <>
                 <p key={score} className="text-7xl font-black mt-3 pop">{score}</p>
-                {mode[2] > 0 && <p className={`text-3xl font-mono font-extrabold ${left <= 10 && state === "running" ? "text-[#fa412d]" : ""}`}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</p>}
-                <p className="mt-2 text-2xl tracking-widest" aria-label={`${strikes} strikes`}>{[0, 1, 2].map((i) => <span key={i} className={i < strikes ? "text-[#fa412d]" : "text-panel3"}>✕</span>)}</p>
+                {mode[2] > 0 && <p className={`text-3xl font-mono font-extrabold ${left <= 10 && state === "running" ? "text-danger" : ""}`}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</p>}
+                <p className="mt-2 text-2xl tracking-widest" aria-label={`${strikes} strikes`}>{[0, 1, 2].map((i) => <span key={i} className={i < strikes ? "text-danger" : "text-panel3"}>✕</span>)}</p>
                 <div className="flex flex-wrap gap-1 justify-center mt-3">
-                  {results.map((r, i) => <span key={i} className={`w-7 h-7 rounded flex items-center justify-center text-white text-sm font-bold pop ${r ? "bg-[#81b64c]" : "bg-[#fa412d]"}`}>{r ? "✓" : "✕"}</span>)}
+                  {results.map((r, i) => <span key={i} className={`w-7 h-7 rounded flex items-center justify-center text-sm font-bold pop ${r ? "bg-success text-on-success" : "bg-danger text-on-danger"}`}>{r ? "✓" : "✕"}</span>)}
                 </div>
-                {state === "running" && <p className="mt-3 rounded-lg bg-white text-[#262421] p-2 font-extrabold">{userColor === "w" ? "White" : "Black"} to move</p>}
+                {state === "running" && <Bubble tone="light" live className="mt-3 p-2 text-center font-extrabold">{userColor === "w" ? "White" : "Black"} to move</Bubble>}
                 <button className="btn btn-gray w-full mt-3" onClick={() => (state === "running" ? end(score) : start())}>{state === "running" ? "Stop" : "Play again"}</button>
               </>
             )}

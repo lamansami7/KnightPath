@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Chess } from "chess.js";
 import Board from "./Board";
-import { BoardLayout } from "./ui";
+import { BoardLayout, Bubble } from "./ui";
 import { postJson } from "@/lib/api-client";
 import { analyzePosition, winChance, type Eval } from "@/lib/chess/engine";
 import { play } from "@/lib/sound";
@@ -56,9 +56,9 @@ export default function MistakeDrill({ items, streaks, onResult }: { items: Dril
       side={
         <div className="panel p-4">
           <p className="text-sm text-muted">Position {(n % items.length) + 1} of {items.length} · vs {item.opponent}</p>
-          <p className="mt-2 rounded-lg bg-white p-3 font-bold text-[#262421]">
+          <Bubble tone={status === "solved" ? "success" : status === "wrong" ? "danger" : status === "checking" || status === "shown" ? "info" : "light"} live className="mt-2 font-bold">
             {status === "solved" ? "✓ Excellent, that's the fix!" : status === "wrong" ? "✕ Not quite. Try again." : status === "checking" ? "Checking with Stockfish…" : status === "shown" ? `Best was ${item.bestSan}.` : `You played ${item.played} here. Find something better.`}
-          </p>
+          </Bubble>
           {(status === "solved" || status === "shown") && (
             <div className="text-sm mt-2 space-y-1">
               <p><b>Why:</b> {item.note}</p>

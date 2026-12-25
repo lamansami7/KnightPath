@@ -59,13 +59,13 @@ export default function OtherImports() {
 
       <section className="panel p-5 space-y-3">
         <h2 className="font-extrabold">Paste or upload PGN</h2>
-        <input className="input" placeholder="Your name as written in the PGN (optional)" value={me} onChange={(e) => setMe(e.target.value)} />
+        <input className="input" placeholder="Your name as written in the PGN (optional)" aria-label="Player name in PGN" value={me} onChange={(e) => setMe(e.target.value)} />
         <textarea className="input font-mono" rows={5} placeholder="1. e4 e5 2. Nf3 Nc6 …" value={pgn} onChange={(e) => setPgn(e.target.value)} aria-label="PGN text" />
         <div className="flex gap-2 flex-wrap">
           <button className="btn btn-gray" disabled={!pgn.trim() || !!busy} onClick={() => importPgn(pgn, "manual")}>Import PGN</button>
-          <label className="btn btn-gray">
+          <label className="btn btn-gray cursor-pointer focus-within:ring-2 focus-within:ring-gold">
             Upload .pgn file
-            <input type="file" accept=".pgn,text/plain" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importPgn(await f.text(), "file"); }} />
+            <input type="file" accept=".pgn,text/plain" aria-label="Upload PGN file" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importPgn(await f.text(), "file"); }} />
           </label>
         </div>
         {error?.where === "pgn" && <p className="text-sm text-danger" role="alert">{error.text}</p>}
