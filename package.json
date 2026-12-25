@@ -7,7 +7,13 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --import ./tests/loader.mjs --test tests/unit.test.mjs tests/security.test.mjs tests/guest-merge.test.mjs"
+    "test": "node --experimental-transform-types --import ./tests/loader.mjs --test tests/unit.test.mjs tests/security.test.mjs tests/guest-merge.test.mjs tests/migrations.test.mjs",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:check": "drizzle-kit check",
+    "db:baseline": "node scripts/db-baseline.mjs",
+    "db:push": "drizzle-kit push",
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

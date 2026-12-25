@@ -87,17 +87,26 @@ export const games = pgTable(
   ],
 );
 
-export const puzzleAttempts = pgTable("puzzle_attempts", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-  puzzleId: text("puzzle_id").notNull(),
-  theme: text("theme"),
-  rating: integer("rating"),
-  solved: boolean("solved").notNull(),
-  attempts: integer("attempts").default(1),
-  timeMs: integer("time_ms"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+export const puzzleAttempts = pgTable(
+  "puzzle_attempts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+    puzzleId: text("puzzle_id").notNull(),
+    theme: text("theme"),
+    rating: integer("rating"),
+    solved: boolean("solved").notNull(),
+    attempts: integer("attempts").default(1),
+    timeMs: integer("time_ms"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    // Every dashboard / progress page loads a user's puzzle attempts
+    // (src/app/api/progress/route.ts); this index turns that scan into a
+    // direct lookup. Postgres does not auto-index foreign keys.
+    index("puzzle_attempts_user_idx").on(t.userId),
+  ],
+);
 
 export const exerciseProgress = pgTable("exercise_progress", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -111,23 +120,39 @@ export const exerciseProgress = pgTable("exercise_progress", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [uniqueIndex("exercise_progress_unique").on(t.userId, t.kind, t.itemId)]);
 
-export const trainingLogs = pgTable("training_logs", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-  activity: text("activity").notNull(), // tactics | review | endgames | openings | lessons | play
-  minutes: integer("minutes").default(0),
-  details: jsonb("details"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+export const trainingLogs = pgTable(
+  "training_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+    activity: text("activity").notNull(), // tactics | review | endgames | openings | lessons | play
+    minutes: integer("minutes").default(0),
+    details: jsonb("details"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    // The progress endpoint aggregates a user's training logs on every
+    // request; previously this was an unindexed foreign-key scan.
+    index("training_logs_user_idx").on(t.userId),
+  ],
+);
 
-export const savedPositions = pgTable("saved_positions", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
-  name: text("name").notNull().default("Saved position"),
-  fen: text("fen").notNull(),
-  note: text("note"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+export const savedPositions = pgTable(
+  "saved_positions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+    name: text("name").notNull().default("Saved position"),
+    fen: text("fen").notNull(),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    // The positions endpoint lists a user's saved positions by user_id;
+    // this index backs that lookup (foreign keys are not auto-indexed).
+    index("saved_positions_user_idx").on(t.userId),
+  ],
+);
 
 export const onlineGameStatusEnum = pgEnum("online_game_status", [
   "waiting",
